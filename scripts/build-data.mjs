@@ -10,6 +10,7 @@
 //    de la date de sortie (« Netflix », « Canal+ »…) ou, à défaut, dans les plateformes d'abonnement.
 //  - Séries : TMDB (séries des plateformes et chaînes suivies dont une saison commence dans la période)
 //    complété par TVmaze (programme des plateformes jour par jour), pour les saisons que TMDB n'a pas datées.
+//    Pour les saisons diffusées en plusieurs fois, la date de chaque épisode (TMDB, eps).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -292,7 +293,37 @@ async function series() {
     };
     items.set(it.id, it);
   });
-  return [...items.values()];
+  const list = [...items.values()];
+  await addEpisodes(list);
+  return list;
+}
+
+// Dates des épisodes des saisons diffusées en plusieurs fois (un épisode par semaine, trois puis un par
+// semaine…) : l'appli propose alors d'ajouter chaque épisode au calendrier, à sa date.
+// eps[i] : date de l'épisode i + 1, ou null si elle n'est pas encore connue. Absent quand toute la saison sort
+// le même jour. Seulement pour les saisons récentes ou à venir : les plus anciennes n'iront plus au calendrier.
+const EPS_FROM = addDays(TODAY, -120);
+async function addEpisodes(list) {
+  const byShow = new Map(); // id TMDB -> saisons
+  for (const it of list) {
+    const m = /^t(\d+)-s\d+$/.exec(it.id);
+    if (!m || it.date < EPS_FROM || it.season > 1900) continue;
+    if (!byShow.has(m[1])) byShow.set(m[1], []);
+    byShow.get(m[1]).push(it);
+  }
+  // Un appel par série : TMDB joint jusqu'à 20 saisons à la réponse.
+  await pool([...byShow], 8, async ([id, its]) => {
+    const r = await tmdb(`/tv/${id}`, { append_to_response: its.slice(0, 20).map(it => `season/${it.season}`).join(',') });
+    for (const it of its) {
+      const eps = (r?.[`season/${it.season}`]?.episodes || []).filter(e => e.episode_number > 0);
+      const n = Math.max(0, ...eps.map(e => e.episode_number));
+      if (n < 2 || n > 60) continue; // les feuilletons quotidiens resteraient illisibles au calendrier
+      const dates = Array(n).fill(null);
+      for (const e of eps) dates[e.episode_number - 1] = e.air_date || null;
+      if (new Set(dates.filter(Boolean)).size > 1) it.eps = dates;
+    }
+  });
+  console.log(`${list.filter(it => it.eps).length} saisons diffusées en plusieurs fois`);
 }
 
 // ---------- Catalogue du tirage au sort ----------

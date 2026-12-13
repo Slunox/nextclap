@@ -199,10 +199,14 @@ body { overflow-x: hidden; overflow-x: clip; }
 .day.sel, .day:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .day.over { background: color-mix(in srgb, var(--accent) 22%, var(--bg2)); border-color: var(--accent); }
 .ev {
+  display: flex; gap: 3px; align-items: baseline;
   font-size: 11px; line-height: 1.3; padding: 1px 4px; border-radius: 4px; color: var(--fg);
   background: color-mix(in srgb, var(--c) 30%, var(--bg2)); border-left: 3px solid var(--c);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab;
+  white-space: nowrap; cursor: grab; min-width: 0;
 }
+.ev .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Saison et épisode : toujours visibles, le titre se coupe avant. */
+.ev b { flex: none; font-size: 10px; }
 .plus { font-size: 11px; color: var(--fg2); }
 #cal.dragging .day { border-style: dashed; }
 /* Téléphone : la place manque pour les titres, une pastille de couleur par sortie. */
@@ -211,6 +215,7 @@ body { overflow-x: hidden; overflow-x: clip; }
   .day .num { width: 100%; }
   .day.today .num { background: none; color: var(--accent); padding: 0; }
   .ev { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: var(--c); font-size: 0; }
+  .ev > * { display: none; }
 }
 
 #calList { display: grid; gap: 8px; }
@@ -328,3 +333,69 @@ body { overflow-x: hidden; overflow-x: clip; }
   .pick h3 { font-size: 17px; }
 }
 @media (prefers-reduced-motion: reduce) { .pick.roll { animation: none; } }
+
+/* ---------- Saisons et épisodes ---------- */
+.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; justify-self: start; }
+.code { font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 5px; border: 1px solid color-mix(in srgb, var(--fg2) 45%, transparent); white-space: nowrap; }
+.track { display: inline-flex; gap: 2px; margin-left: 8px; vertical-align: -2px; }
+.track i { width: 5px; height: 12px; border-radius: 2px; background: var(--line); }
+.track i.done { background: color-mix(in srgb, var(--fg2) 55%, transparent); }
+.track i.now { background: var(--accent); }
+.sheet .season { font-size: 14px; font-weight: 600; }
+
+/* Fenêtre d'ajout : tous les épisodes ou le premier */
+.choice { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.choice button {
+  display: grid; gap: 2px; text-align: left; border: 1px solid var(--line); background: var(--bg);
+  border-radius: 12px; padding: 9px 12px;
+}
+.choice strong { font-size: 14px; }
+.choice span { font-size: 12px; color: var(--fg2); }
+.choice [aria-checked=true] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--bg)); }
+
+/* Liste des épisodes (fenêtre d'ajout et fiche) */
+.eplist { border: 1px solid var(--line); border-radius: 12px; padding: 0; margin: 0; overflow: hidden; min-width: 0; }
+.eplist legend, .eplist .legend {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; width: 100%; box-sizing: border-box;
+  padding: 7px 12px; background: var(--bg3); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--fg2);
+}
+.eplist legend { float: left; }
+.eplist legend .link, .eplist .legend .link { text-transform: none; letter-spacing: 0; font-weight: 400; }
+#dlgEpList { clear: both; max-height: min(40vh, 360px); overflow: auto; }
+.eplist .ep {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; box-sizing: border-box;
+  padding: 0 12px; border: 0; border-top: 1px solid var(--line); background: none; font-size: 14px; color: var(--fg); text-align: left;
+}
+#dlg .eplist .ep { display: flex; color: var(--fg); font-size: 14px; }
+#dlgEpList .ep:first-child { border-top: 0; }
+#dlg .eplist input { width: 18px; height: 18px; flex: none; margin: 0; padding: 0; accent-color: var(--accent); }
+.eplist .ep b { min-width: 40px; }
+.eplist .ep span { flex: 1; }
+.eplist .ep small { font-size: 12px; color: var(--fg2); }
+.eplist .ep.past, #dlg .eplist .ep.done { color: var(--fg2); }
+.eplist .ep.cur { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.eplist .ep.cur small { color: var(--accent); font-weight: 700; }
+button.ep:hover { background: var(--bg3); }
+.sheet .sseason { margin-top: 12px; }
+.sheet .scopel { margin-top: 14px; font-size: 13px; }
+.sheet .scope { display: flex; margin-top: 6px; }
+.sheet .scope button { flex: 1; padding: 8px 11px; font-size: 14px; }
+#dlgOk:disabled { opacity: .5; cursor: default; }
+/* Téléphone : la fenêtre d'ajout peut être longue (épisodes) */
+#dlg { max-height: calc(100% - 32px); overflow: auto; }
+
+/* ---------- Calendrier sur grand écran : le détail du jour et « À venir » à côté du mois ---------- */
+@media (min-width: 1100px) {
+  #cal.month {
+    max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start;
+  }
+  #cal.month .calside {
+    position: sticky; top: calc(var(--head, 120px) + 12px);
+    max-height: calc(100vh - var(--head, 120px) - 24px); overflow: auto; overscroll-behavior: contain;
+    padding-right: 4px; scrollbar-width: thin;
+  }
+  #cal.month #calDay { margin-top: 4px; }
+  /* L'en-tête s'élargit avec le calendrier, pour rester aligné. */
+  body:has(#cal.month:not([hidden])) :is(.bar, .tabs) { max-width: 1240px; }
+  #cal.month .day { min-height: 104px; }
+}

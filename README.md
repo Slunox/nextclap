@@ -4,6 +4,7 @@ Appli web (PWA) qui liste les prochaines sorties films et séries en France — 
 Disney+, Canal+, Apple TV, HBO Max, Paramount+, chaînes de télé — avec des filtres, et qui les ajoute à
 Google Agenda dans un agenda dédié. Un calendrier dans l’appli reprend les sorties ajoutées, à la date de
 sortie ou à une autre (une série sortie aux États-Unis le mois dernier, mise au jour où elle arrive en France).
+Une saison diffusée en plusieurs fois peut y être mise épisode par épisode, chacun à sa date (« S3 É4 »).
 Un tirage au sort propose un film ou une série à regarder ce soir sur les plateformes, selon le type, les années
 et les genres ; ce qui est déjà vu est mis de côté.
 
@@ -15,7 +16,8 @@ s'ouvre instantanément, même hors ligne.
 
 - **Films au cinéma** : TMDB, sorties en salle en France.
 - **Films en streaming** : TMDB, sorties « digitales » en France, avec leur plateforme.
-- **Séries** : nouvelles séries et nouvelles saisons, TMDB complété par le programme TVmaze.
+- **Séries** : nouvelles séries et nouvelles saisons, TMDB complété par le programme TVmaze ; pour les saisons
+  récentes ou à venir, la date de chaque épisode (TMDB).
 - **Catalogue du tirage** (`data/catalog.json`) : les films et séries les plus populaires disponibles en France
   avec un abonnement à chaque plateforme suivie (TMDB). Chargé seulement à l'ouverture de l'onglet Tirage.
 

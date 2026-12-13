@@ -12,6 +12,7 @@
 import { CONFIG } from './config.js';
 import { PLATFORMS, platInfo, platformOf } from './platforms.js';
 import { addDays, load, save, today } from './util.js';
+import { code, epLabel } from './agenda.js';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/calendar.app.created',
@@ -182,16 +183,18 @@ async function mergeCalendars(ids) {
   return ids[keep];
 }
 
-// « [Netflix] - Trinity (Série) » ; pour la télé, la chaîne : « [TF1] - Pyramide (Série) ».
-// La saison est dans la description. entry : une entrée du calendrier de l'appli (voir agenda.js).
+// « [Netflix] - Trinity S2 (Série) », un épisode : « [HBO Max] - Harry Potter S1 É3 (Série) » ; pour la télé,
+// la chaîne : « [TF1] - Pyramide (Série) ». entry : une entrée du calendrier de l'appli (voir agenda.js).
 function eventTitle(entry) {
   const where = entry.network || platInfo(entry.platform).label;
-  return `[${where}] - ${entry.title} (${entry.kind === 'film' ? 'Film' : 'Série'})`;
+  const c = code(entry);
+  return `[${where}] - ${entry.title}${c ? ' ' + c : ''} (${entry.kind === 'film' ? 'Film' : 'Série'})`;
 }
 // item : la sortie complète quand elle vient de la liste (absente pour une sortie saisie à la main).
-function eventDetails(item) {
+function eventDetails(item, entry) {
   if (!item) return 'Ajouté depuis l’appli Sorties';
-  return [item.label + (item.genres?.length ? ' · ' + item.genres.join(', ') : ''), item.overview, item.url].filter(Boolean).join('\n\n');
+  const label = [item.label, entry && epLabel(entry)].filter(Boolean).join(' · ');
+  return [label + (item.genres?.length ? ' · ' + item.genres.join(', ') : ''), item.overview, item.url].filter(Boolean).join('\n\n');
 }
 // De quoi réafficher l'entrée dans l'appli, depuis n'importe quel appareil.
 function entryProps(entry) {
@@ -199,10 +202,12 @@ function entryProps(entry) {
   return {
     sortiesId: entry.id, sortiesTitle: entry.title.slice(0, 300), sortiesKind: entry.kind, sortiesPlatform: entry.platform,
     ...(entry.network ? { sortiesNetwork: entry.network } : {}), ...(poster ? { sortiesPoster: poster } : {}),
+    ...(entry.season ? { sortiesSeason: String(entry.season) } : {}),
+    ...(entry.ep ? { sortiesOf: entry.of, sortiesEp: entry.ep.join('-'), sortiesEpTotal: String(entry.epTotal || '') } : {}),
   };
 }
 // Événement -> entrée. Les événements des versions précédentes n'ont que sortiesId : le reste vient du titre.
-const SUMMARY = /^\[(.+?)\] - (.+) \((Film|Série)\)$/;
+const SUMMARY = /^\[(.+?)\] - (.+?)(?: S\d+(?: É[\d–]+)?)? \((Film|Série)\)$/;
 const byLabel = l => (l && (PLATFORMS.find(p => p.label === l)?.key || platformOf(l))) || null;
 function entryOf(e) {
   const p = e.extendedProperties?.private || {};
@@ -215,6 +220,8 @@ function entryOf(e) {
     title: p.sortiesTitle || m?.[2] || e.summary || '', kind: p.sortiesKind || (m?.[3] === 'Film' ? 'film' : 'serie'),
     platform, ...(network ? { network } : {}),
     ...(poster ? (poster.startsWith('http') ? { posterUrl: poster } : { poster }) : {}),
+    ...(+p.sortiesSeason ? { season: +p.sortiesSeason } : {}),
+    ...(p.sortiesEp ? { of: p.sortiesOf, ep: p.sortiesEp.split('-').map(Number), ...(+p.sortiesEpTotal ? { epTotal: +p.sortiesEpTotal } : {}) } : {}),
   };
 }
 
@@ -233,7 +240,7 @@ export async function addEvent(entry, item) {
     method: 'POST',
     body: {
       summary: eventTitle(entry),
-      description: eventDetails(item),
+      description: eventDetails(item, entry),
       start: { date: entry.date },
       end: { date: addDays(entry.date, 1) },
       transparency: 'transparent', // ne marque pas la journée comme occupée
@@ -283,7 +290,7 @@ export function templateUrl(entry, item) {
     action: 'TEMPLATE',
     text: eventTitle(entry),
     dates: `${d(entry.date)}/${d(addDays(entry.date, 1))}`,
-    details: eventDetails(item),
+    details: eventDetails(item, entry),
     ctz: 'Europe/Paris',
   });
   return `https://calendar.google.com/calendar/render?${q}`;

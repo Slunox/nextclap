@@ -52,6 +52,7 @@
   <main id="list"><p class="empty">Chargement des sorties…</p></main>
 
   <main id="cal" hidden>
+    <div class="calmain">
     <div class="calsearch">
       <input id="calq" type="search" placeholder="Chercher un film ou une série à ajouter" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
       <div id="calres" class="results"></div>
@@ -69,9 +70,12 @@
     </div>
     <div id="grid" class="grid"></div>
     <div id="period" class="period" hidden></div>
-    <h2 id="calDay"></h2>
-    <div id="calList"></div>
-    <div id="calNext"></div>
+    </div>
+    <aside class="calside">
+      <h2 id="calDay"></h2>
+      <div id="calList"></div>
+      <div id="calNext"></div>
+    </aside>
   </main>
 
   <main id="draw" hidden>
@@ -105,8 +109,16 @@
           <label>Où <select id="dlgPlat"></select></label>
         </div>
       </div>
-      <label class="datef">Date <input id="dlgDate" type="date" required></label>
+      <div id="dlgChoice" class="choice" role="radiogroup" aria-label="Quoi ajouter" hidden>
+        <button type="button" role="radio" data-pick="all"><strong>Tous les épisodes</strong><span id="dlgAllSub"></span></button>
+        <button type="button" role="radio" data-pick="first"><strong>Le premier seulement</strong><span id="dlgFirstSub"></span></button>
+      </div>
+      <label class="datef"><span id="dlgDateLbl">Date</span> <input id="dlgDate" type="date" required></label>
       <div id="dlgQuick" class="chips"></div>
+      <fieldset id="dlgEps" class="eplist" hidden>
+        <legend><span>Épisodes</span><button type="button" id="dlgNone" class="link">Tout décocher</button></legend>
+        <div id="dlgEpList"></div>
+      </fieldset>
       <p id="dlgNote" class="note"></p>
       <div class="actions">
         <button type="button" id="dlgCancel" class="btn">Annuler</button>

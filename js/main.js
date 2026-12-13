@@ -1,9 +1,9 @@
 // Point d'entrée : chargement des sorties, filtres, affichage, calendrier de l'appli et Google Agenda.
 import { PLATFORMS, PLATFORM } from './platforms.js';
-import { esc, today, addDays, dayTitle, load, save, fold } from './util.js';
+import { esc, today, addDays, daysBetween, dayTitle, load, save, fold } from './util.js';
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
-import { initCalendar, renderCalendar, openDialog } from './calview.js';
+import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
 import { initDraw, showDraw } from './draw.js';
 import { CONFIG } from './config.js';
 
@@ -56,7 +56,7 @@ function visibleItems() {
     (filters.type === 'all' || it.kind === filters.type) &&
     (!filters.platforms.length || filters.platforms.includes(it.platform)) &&
     (!filters.genres.length || it.genres.some(g => filters.genres.includes(g))) &&
-    (!filters.onlyAdded || agenda.get(it.id)) &&
+    (!filters.onlyAdded || agenda.has(it.id)) &&
     (!q || fold(it.title).includes(q) || fold(it.original).includes(q))
   );
   // Déjà sortis : du plus récent au plus ancien (les plus connus d'abord dans chaque journée, comme à venir).
@@ -95,10 +95,12 @@ const toggle = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...l
 function card(it) {
   const p = PLATFORM[it.platform];
   const img = it.poster ? POSTER + it.poster : it.posterUrl;
-  const entry = agenda.get(it.id);
+  const entries = agenda.forItem(it.id);
+  const entry = entries[0];
   const state = busy.has(it.id) ? 'busy' : entry ? 'added' : '';
-  // Mise au calendrier à une autre date que sa sortie : on le rappelle.
-  const elsewhere = entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
+  // Mise au calendrier à une autre date que sa sortie, ou épisode par épisode : on le rappelle.
+  const elsewhere = entry?.ep ? `${entries.length > 1 ? `${entries.length} dates` : agenda.epRange(entry.ep)} dans ton calendrier`
+    : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
   const meta = [it.label, it.network, it.genres.slice(0, 2).join(', '), elsewhere].filter(Boolean).map(esc).join(' · ');
   const isOpen = open === it.id;
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
@@ -120,7 +122,7 @@ function card(it) {
       <p>${esc(it.overview || 'Pas encore de résumé.')}</p>
       ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
       <p class="links">${it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')} · ` : ''}${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>
-      <p class="links"><button class="link" data-adddate>${entry ? 'Changer la date dans mon calendrier' : 'Ajouter au calendrier à une autre date'}</button></p>
+      <p class="links"><button class="link" data-adddate>${entry?.ep ? 'Voir les épisodes dans mon calendrier' : entry ? 'Changer la date dans mon calendrier' : agenda.episodeGroups(it).length ? 'Choisir les épisodes à ajouter' : 'Ajouter au calendrier à une autre date'}</button></p>
     </div>` : ''}
   </article>`;
 }
@@ -204,8 +206,9 @@ function toast(msg, isError) {
 // l'appareil ; à la connexion, ce qui n'est que sur l'appareil y est envoyé.
 const useGoogle = () => cal.apiMode() && (cal.isConnected() || cal.hasConsented());
 
+// id : celui d'une sortie, ou d'un de ses épisodes (« t123-s1-e4 » : on redessine la carte « t123-s1 »).
 function refreshAll(id) {
-  if (filters.onlyAdded) render(true); else refreshCard(id);
+  if (filters.onlyAdded) render(true); else refreshCard(id.replace(/-e\d+$/, ''));
   if (view === 'cal') renderCalendar();
 }
 
@@ -238,6 +241,56 @@ async function addEntry(x, date) {
   }
 }
 
+// Épisodes d'une saison, chacun à sa date : list = [{ g : groupe d'épisodes (agenda.episodeGroups), date }].
+// Ceux déjà au calendrier sont laissés tels quels.
+async function addEpisodes(item, list) {
+  if (busy.has(item.id)) return;
+  const todo = list.map(({ g, date }) => agenda.fromEpisodes(item, g, date)).filter(e => !agenda.get(e.id));
+  if (!todo.length) return;
+  busy.add(item.id);
+  refreshAll(item.id);
+  let done = 0;
+  try {
+    for (const entry of todo) {
+      if (useGoogle()) entry.eventId = await cal.addEvent(entry, item);
+      // Appli sans identifiant Google : un seul Google Agenda prérempli (les fenêtres suivantes seraient bloquées).
+      else if (!cal.apiMode() && !done) window.open(cal.templateUrl(entry, item), '_blank', 'noopener');
+      agenda.put(entry);
+      done++;
+    }
+    const n = todo.length > 1 ? `${todo.length} dates ajoutées` : 'Ajouté';
+    toast(useGoogle() ? `${n} à ton calendrier et à « ${CONFIG.calendarName} »` : `${n} à ton calendrier`);
+  } catch (e) {
+    toast(`${done ? `${done} sur ${todo.length} ajoutées. ` : ''}${e.message || 'Échec de l’ajout'}`, true);
+  } finally {
+    busy.delete(item.id);
+    refreshAll(item.id);
+    renderAccount();
+  }
+}
+
+// Décale de la même façon tous les épisodes de la saison of (entrée de départ : id, à mettre au date).
+async function moveSeason(id, date) {
+  const e = agenda.get(id);
+  if (!e?.of) return moveEntry(id, date);
+  const delta = daysBetween(e.date, date);
+  if (!delta || busy.has(e.of)) return;
+  busy.add(e.of);
+  try {
+    for (const x of agenda.forItem(e.of)) {
+      const d = addDays(x.date, delta);
+      if (x.eventId && useGoogle()) await cal.moveEvent(x.eventId, d);
+      agenda.put({ ...x, date: d });
+    }
+    toast(`Saison décalée de ${Math.abs(delta)} jour${Math.abs(delta) > 1 ? 's' : ''} ${delta > 0 ? 'plus tard' : 'plus tôt'}`);
+  } catch (err) {
+    toast(err.message || 'Échec du déplacement', true);
+  } finally {
+    busy.delete(e.of);
+    refreshAll(e.of);
+  }
+}
+
 async function moveEntry(id, date) {
   const e = agenda.get(id);
   if (!e || e.date === date || busy.has(id)) return;
@@ -254,32 +307,47 @@ async function moveEntry(id, date) {
   }
 }
 
-async function removeEntry(id) {
+// Retire une entrée du calendrier ; season : avec tous les autres épisodes de sa saison.
+function removeEntry(id, { season = false } = {}) {
   const e = agenda.get(id);
-  if (!e || busy.has(id)) return;
-  const google = e.eventId && useGoogle();
-  if (!confirm(`Retirer « ${e.title} » de ton calendrier${google ? ' et de Google Agenda' : ''} ?`)) return;
-  busy.add(id);
-  refreshAll(id);
+  if (!e) return;
+  return removeEntries(season && e.of ? agenda.forItem(e.of) : [e], season && e.of ? e.of : id);
+}
+
+// Retire des entrées (une sortie, ou des épisodes) ; key : ce qui est marqué occupé pendant ce temps.
+async function removeEntries(list, key) {
+  if (!list.length || busy.has(key)) return;
+  const google = list.some(e => e.eventId) && useGoogle();
+  const e = list[0];
+  const what = list.length > 1 ? `les ${list.length} dates de « ${e.title} »` : `« ${e.title}${e.ep ? ' ' + agenda.code(e) : ''} »`;
+  if (!confirm(`Retirer ${what} de ton calendrier${google ? ' et de Google Agenda' : ''} ?`)) return;
+  busy.add(key);
+  refreshAll(key);
   try {
-    if (google) {
-      // Déjà supprimé dans Google Agenda : rien à faire de ce côté.
-      try { await cal.removeEvent(e.eventId); } catch (err) { if (err.status !== 404) throw err; }
+    for (const x of list) {
+      if (x.eventId && google) {
+        // Déjà supprimé dans Google Agenda : rien à faire de ce côté.
+        try { await cal.removeEvent(x.eventId); } catch (err) { if (err.status !== 404) throw err; }
+      }
+      agenda.remove(x.id);
     }
-    agenda.remove(id);
     toast('Retiré de ton calendrier');
   } catch (err) {
     toast(err.message || 'Échec du retrait', true);
   } finally {
-    busy.delete(id);
-    refreshAll(id);
+    busy.delete(key);
+    refreshAll(key);
     renderAccount();
   }
 }
 
-// Bouton de la carte : ajoute à la date de sortie, ou retire.
+// Bouton de la carte : ajoute à la date de sortie (une saison diffusée en plusieurs fois : la fenêtre qui
+// propose ses épisodes), ou retire (tous ses épisodes).
 function onAdd(it) {
-  if (agenda.get(it.id)) removeEntry(it.id); else addEntry(it, it.date);
+  const entries = agenda.forItem(it.id);
+  if (entries.length) removeEntries(entries, it.id);
+  else if (agenda.episodeGroups(it).length) openDialog({ item: it });
+  else addEntry(it, it.date);
 }
 
 // Remet le calendrier d'accord avec Google Agenda : sorties ajoutées depuis un autre appareil, déplacées ou
@@ -292,12 +360,12 @@ async function syncAdded() {
     const { remote, since } = await cal.listAdded({ silent: true });
     const byId = new Map((data?.items || []).map(it => [it.id, it]));
     for (const [id, e] of Object.entries(remote)) {
-      const it = byId.get(id);
+      const it = byId.get(e.of || id);
       if (it) remote[id] = { ...agenda.fromItem(it, e.date), ...e };
     }
     agenda.mergeRemote(remote, since, id => busy.has(id));
     for (const e of agenda.all().filter(e => !e.eventId && !busy.has(e.id))) {
-      const eventId = await cal.addEvent(e, byId.get(e.id));
+      const eventId = await cal.addEvent(e, byId.get(e.of || e.id));
       agenda.put({ ...agenda.get(e.id), eventId });
     }
   } catch { /* on garde ce que l'on sait */ }
@@ -338,7 +406,12 @@ document.addEventListener('click', e => {
     const id = t.closest('.card').dataset.id;
     const it = data.items.find(x => x.id === id);
     if (t.dataset.add !== undefined) onAdd(it);
-    else if (t.dataset.adddate !== undefined) openDialog({ item: it, date: agenda.get(id)?.date || today() });
+    else if (t.dataset.adddate !== undefined) {
+      const first = agenda.forItem(id);
+      // Épisodes au calendrier : la fiche du prochain (ou du dernier), qui montre toute la saison.
+      if (first[0]?.ep) openSheet((first.find(e => e.date >= today()) || first[first.length - 1]).id);
+      else openDialog({ item: it, date: first[0]?.date || (agenda.episodeGroups(it).length ? undefined : today()) });
+    }
     else { const prev = open; open = open === id ? null : id; if (prev) refreshCard(prev); refreshCard(id); }
   }
 });
@@ -408,7 +481,9 @@ addEventListener('scroll', () => {
 initCalendar({
   items: shownItems,
   add: addEntry,
+  addEpisodes,
   move: moveEntry,
+  moveSeason,
   remove: removeEntry,
   // Un glisser-déposer n'est pas un clic : impossible d'y ouvrir la fenêtre Google.
   needsClick: () => useGoogle() && !cal.isConnected(),

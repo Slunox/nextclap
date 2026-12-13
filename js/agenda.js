@@ -4,8 +4,10 @@
 // Gardé sur l'appareil. Quand Google Agenda est connecté, chaque ajout y est aussi fait (eventId), et le
 // calendrier est relu depuis Google : il est alors le même sur tous les appareils.
 //
-// Une entrée : { id, date, title, kind, platform, network?, poster?, posterUrl?, eventId? }
+// Une entrée : { id, date, title, kind, platform, network?, poster?, posterUrl?, season?, eventId? }
 // id : celui de la sortie (« m123-netflix »), ou « u… » pour une sortie saisie à la main.
+// Un épisode (ou plusieurs sortis le même jour) d'une saison diffusée en plusieurs fois a sa propre entrée :
+// id « t123-s1-e4 », of : id de la saison (« t123-s1 »), ep : [premier, dernier] épisode, epTotal : nombre d'épisodes.
 import { load, save } from './util.js';
 
 const K = 'sorties.agenda';
@@ -16,7 +18,17 @@ let entries = {};
 // À appeler une fois les sorties chargées (pour reprendre les ajouts de l'ancienne version).
 export function init(items) {
   const stored = load(K, null);
-  if (stored) { entries = stored; return; }
+  if (stored) {
+    entries = stored;
+    // Entrées d'avant l'affichage des saisons : la saison vient de la sortie.
+    const byId = new Map(items.map(it => [it.id, it]));
+    for (const e of Object.values(entries)) {
+      const s = byId.get(e.id)?.season;
+      if (!e.season && s && s < 1900) e.season = s;
+    }
+    persist();
+    return;
+  }
   const old = load(K_OLD, {});
   const byId = new Map(items.map(it => [it.id, it]));
   for (const [id, ev] of Object.entries(old)) {
@@ -30,6 +42,10 @@ function persist() { save(K, entries); }
 
 export const get = id => entries[id];
 export const all = () => Object.values(entries);
+// Entrées d'une sortie de la liste : la sortie elle-même, ou ses épisodes (par date).
+export const forItem = id => all().filter(e => e.id === id || e.of === id)
+  .sort((a, b) => a.date.localeCompare(b.date) || (a.ep?.[0] || 0) - (b.ep?.[0] || 0));
+export const has = id => all().some(e => e.id === id || e.of === id);
 export const onDay = date => all().filter(e => e.date === date);
 
 export function put(entry) { entries = { ...entries, [entry.id]: entry }; persist(); }
@@ -41,7 +57,40 @@ export function fromItem(it, date) {
     id: it.id, date, title: it.title, kind: it.kind, platform: it.platform,
     ...(it.network ? { network: it.network } : {}),
     ...(it.poster ? { poster: it.poster } : it.posterUrl ? { posterUrl: it.posterUrl } : {}),
+    // Les saisons « 2026 » de TVmaze ne sont pas des numéros de saison.
+    ...(it.season && it.season < 1900 ? { season: it.season } : {}),
   };
+}
+
+// Entrée pour un groupe d'épisodes d'une saison (voir episodeGroups), à la date voulue.
+export function fromEpisodes(it, g, date) {
+  const { id, ...base } = fromItem(it, date);
+  return { ...base, id: `${id}-e${g.from}`, of: id, ep: [g.from, g.to], epTotal: it.eps.length };
+}
+
+// Épisodes d'une saison diffusée en plusieurs fois, regroupés quand ils sortent le même jour :
+// [{ from, to, date }] (date null : pas encore connue). Vide pour une saison sortie d'un bloc.
+export function episodeGroups(it) {
+  const out = [];
+  (it?.eps || []).forEach((date, i) => {
+    const g = out[out.length - 1];
+    if (g && g.date === date) g.to = i + 1; else out.push({ from: i + 1, to: i + 1, date });
+  });
+  return out.length > 1 ? out : [];
+}
+
+// « S3 É4 », « S3 É1–3 », « S6 » (saison entière) ; rien pour un film.
+export const epRange = ([a, b]) => (a === b ? `É${a}` : `É${a}–${b}`);
+export function code(e) {
+  if (!e.season) return '';
+  return e.ep ? `S${e.season} ${epRange(e.ep)}` : `S${e.season}`;
+}
+// « Épisode 4 sur 6 », « Épisodes 1 à 3 sur 6 ».
+export function epLabel(e) {
+  if (!e.ep) return '';
+  const [a, b] = e.ep;
+  const total = e.epTotal ? ` sur ${e.epTotal}` : '';
+  return a === b ? `Épisode ${a}${total}` : `Épisodes ${a} à ${b}${total}`;
 }
 
 // Remplace le calendrier par ce que contient Google Agenda (remote : id -> entrée lue dans l'agenda).
