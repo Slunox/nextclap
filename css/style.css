@@ -166,8 +166,15 @@ footer p { margin: 10px 0 0; }
 #cal { overflow-x: hidden; overflow-x: clip; }
 body { overflow-x: hidden; overflow-x: clip; }
 .calsearch { position: relative; }
-.results { display: grid; gap: 6px; margin-top: 8px; }
-.results:empty { display: none; }
+/* Résultats par-dessus le calendrier, sans le pousser vers le bas. Refermés par un clic ailleurs, Échap ou un choix. */
+.results {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 5;
+  display: grid; gap: 6px; padding: 6px; max-height: min(62vh, 560px); overflow: auto; overscroll-behavior: contain;
+  background: var(--bg); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(0, 0, 0, .45);
+}
+.results:empty, .calsearch.closed .results { display: none; }
+/* Pendant qu'on glisse un résultat sur un jour, la liste s'efface pour laisser voir tout le mois. */
+#cal.dragging-res .results { visibility: hidden; }
 .res {
   display: flex; gap: 10px; align-items: center; text-align: left; width: 100%;
   border: 1px solid var(--line); background: var(--bg2); border-radius: 12px; padding: 6px;
@@ -387,11 +394,12 @@ button.ep:hover { background: var(--bg3); }
 /* ---------- Calendrier sur grand écran : le détail du jour et « À venir » à côté du mois ---------- */
 @media (min-width: 1100px) {
   #cal.month {
-    max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px; align-items: start;
+    max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px;
   }
+  /* La colonne prend la hauteur du calendrier, sans l'allonger (contain: size) : ce qui dépasse y défile,
+     au lieu d'allonger la page. */
   #cal.month .calside {
-    position: sticky; top: calc(var(--head, 120px) + 12px);
-    max-height: calc(100vh - var(--head, 120px) - 24px); overflow: auto; overscroll-behavior: contain;
+    contain: size; overflow: auto; overscroll-behavior: contain;
     padding-right: 4px; scrollbar-width: thin;
   }
   #cal.month #calDay { margin-top: 4px; }

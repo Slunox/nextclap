@@ -32,7 +32,11 @@ const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr') || (a.ep?.[0] || 
 //         needsClick() : vrai si l'action doit venir d'un clic (fenêtre Google à ouvrir) }
 export function initCalendar(context) {
   ctx = context;
-  $('#calq').addEventListener('input', renderResults);
+  $('#calq').addEventListener('input', () => { showResults(true); renderResults(); });
+  $('#calq').addEventListener('focus', () => showResults(true));
+  $('#calq').addEventListener('keydown', e => { if (e.key === 'Escape') showResults(false); });
+  // Un clic ailleurs que dans la recherche referme les résultats (ils passent par-dessus le calendrier).
+  document.addEventListener('click', e => { if (!e.target.closest('.calsearch')) showResults(false); });
   $('#cal').addEventListener('click', onClick);
   $('#cal').addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
@@ -281,6 +285,8 @@ function thumb(x) {
 }
 
 // ---------- Recherche ----------
+const showResults = on => $('.calsearch').classList.toggle('closed', !on);
+
 function renderResults() {
   const raw = $('#calq').value.trim();
   const q = fold(raw);
@@ -322,11 +328,15 @@ function onClick(e) {
   if (rm) return ctx.remove(rm.dataset.remove);
   const res = t.closest('[data-item]');
   if (res) {
+    showResults(false);
     const it = ctx.items().find(x => x.id === res.dataset.item);
     // Une saison diffusée en plusieurs fois s'ajoute aux dates de ses épisodes ; le reste, au jour choisi.
     return openDialog({ item: it, date: agenda.episodeGroups(it).length && !agenda.get(it.id) ? undefined : selected });
   }
-  if (t.closest('[data-manual]')) return openDialog({ manual: $('#calq').value.trim(), date: selected });
+  if (t.closest('[data-manual]')) {
+    showResults(false);
+    return openDialog({ manual: $('#calq').value.trim(), date: selected });
+  }
   const open = t.closest('[data-open]');
   if (open) return openSheet(open.dataset.open);
   // Titre dans une case du mois (ordinateur) : sa fiche. Sur téléphone ce sont des pastilles, le clic choisit le jour.
@@ -365,8 +375,10 @@ function setupDrag() {
     e.dataTransfer.setData('text/plain', what);
     e.dataTransfer.effectAllowed = 'copyMove';
     cal.classList.add('dragging');
+    // Après le début du glisser (sinon le navigateur l'annule) : la liste s'efface pour laisser voir le mois.
+    if (src.dataset.item) setTimeout(() => cal.classList.add('dragging-res'));
   });
-  cal.addEventListener('dragend', () => { cal.classList.remove('dragging'); clearOver(); });
+  cal.addEventListener('dragend', () => { cal.classList.remove('dragging', 'dragging-res'); clearOver(); });
   cal.addEventListener('dragover', e => {
     const day = e.target.closest?.('.day, .dropzone');
     if (!day) return;
@@ -383,6 +395,7 @@ function setupDrag() {
     const date = day.dataset.date;
     selected = date;
     if (kind === 'item') {
+      showResults(false);
       const it = ctx.items().find(x => x.id === id);
       if (!it) return;
       // Un dépôt n'est pas un clic : s'il faut rouvrir la fenêtre Google, on passe par la fenêtre de confirmation.
@@ -444,9 +457,6 @@ export function openDialog({ item, entry, manual, date, season = false }) {
       <input type="checkbox" data-g="${i}" ${g.date && (fresh || !inCal(g)) || inCal(g) ? 'checked' : ''} ${!g.date || inCal(g) ? 'disabled' : ''}>
       <b>${esc(agenda.epRange([g.from, g.to]))}</b><span class="d" data-d="${g.date || ''}"></span><small>${inCal(g) ? 'Déjà ajouté' : !g.date ? 'Date à venir' : g === groups[0] ? 'Premier' : g.to === groups[groups.length - 1].to ? 'Dernier' : ''}</small>
     </label>`).join('');
-    const last = groups.filter(g => g.date).pop().date;
-    $('#dlgAllSub').textContent = `${groups.filter(g => g.date).length} dates, jusqu’au ${fmt(SHORT_FMT, last)}`;
-    $('#dlgFirstSub').textContent = `Une date : ${fmt(SHORT_FMT, eps.first)}`;
   }
   updateDialog();
   dlg.showModal();
@@ -472,6 +482,9 @@ function updateDialog() {
       const iso = d.dataset.d;
       d.textContent = iso ? `${fmt(WD_FMT, addDays(iso, shiftBy))} ${fmt(SHORT_FMT, addDays(iso, shiftBy))}` : '—';
     }
+    const dated = eps.groups.filter(g => g.date);
+    $('#dlgAllSub').textContent = `${dated.length} dates, jusqu’au ${fmt(SHORT_FMT, addDays(dated[dated.length - 1].date, shiftBy))}`;
+    $('#dlgFirstSub').textContent = `Une date : ${fmt(SHORT_FMT, addDays(eps.first, shiftBy))}`;
     const boxes = [...$('#dlgEpList').querySelectorAll('input:not(:disabled)')];
     const on = boxes.filter(b => b.checked);
     const n = on.reduce((s, b) => { const g = eps.groups[b.dataset.g]; return s + g.to - g.from + 1; }, 0);
