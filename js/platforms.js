@@ -1,6 +1,6 @@
 // Plateformes reconnues. Partagé entre l'appli (couleurs, libellés) et le script qui prépare
 // les données (scripts/build-data.mjs) : `match` reconnaît la plateforme dans un nom venant de
-// TMDB ou de TVmaze (« Netflix Standard with Ads », « Canal+ Cinéma(s) », « HBO »…).
+// TMDB (« Netflix Standard with Ads », « Canal+ Cinéma(s) », « HBO »…).
 // `gcal` : numéro de couleur d'un événement Google Agenda (1 à 11).
 export const PLATFORMS = [
   { key: 'cinema',    label: 'Cinéma',      color: '#E8B21A', gcal: '5',  match: null },
@@ -14,7 +14,13 @@ export const PLATFORMS = [
   { key: 'tv',        label: 'Télévision',  color: '#2A9D8F', gcal: '10', match: /^(tf1|france [2345]|m6|arte|w9|tmc|tfx|6ter|france\.tv)/i },
 ];
 
-export const PLATFORM = Object.fromEntries(PLATFORMS.map(p => [p.key, p]));
+// Séries d'autres services qu'on regarde en France (Crunchyroll, ADN…, nommés dans network), et sorties
+// ajoutées à la main au calendrier sans plateforme suivie. Pas dans PLATFORMS : platformOf ne la reconnaît jamais.
+export const OTHER = { key: 'other', label: 'Autre', color: '#6B7280', gcal: '8', match: null };
+
+// Les filtres de la liste : les plateformes suivies, puis « Autre ».
+export const FILTER_PLATFORMS = [...PLATFORMS, OTHER];
+export const PLATFORM = Object.fromEntries(FILTER_PLATFORMS.map(p => [p.key, p]));
 
 // Plateforme d'après un nom, ou null si elle n'est pas suivie.
 export function platformOf(name) {
@@ -23,6 +29,4 @@ export function platformOf(name) {
   return p ? p.key : null;
 }
 
-// Sorties ajoutées à la main au calendrier, sans plateforme suivie. Pas dans PLATFORMS : pas de filtre pour elle.
-export const OTHER = { key: 'other', label: 'Autre', color: '#6B7280', gcal: '8', match: null };
 export const platInfo = key => PLATFORM[key] || OTHER;

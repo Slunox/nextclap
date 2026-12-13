@@ -16,8 +16,9 @@ s'ouvre instantanément, même hors ligne.
 
 - **Films au cinéma** : TMDB, sorties en salle en France.
 - **Films en streaming** : TMDB, sorties « digitales » en France, avec leur plateforme.
-- **Séries** : nouvelles séries et nouvelles saisons, TMDB complété par le programme TVmaze ; pour les saisons
-  récentes ou à venir, la date de chaque épisode (TMDB).
+- **Séries** : nouvelles séries et nouvelles saisons, TMDB ; pour les saisons
+  récentes ou à venir, la date de chaque épisode (TMDB). Les séries d'autres chaînes (MGM+, AMC…) qu'on peut
+  regarder en France sont rangées sous leur plateforme française, ou sous « Autre » quand elle n'est pas suivie.
 - **Catalogue du tirage** (`data/catalog.json`) : les films et séries les plus populaires disponibles en France
   avec un abonnement à chaque plateforme suivie (TMDB). Chargé seulement à l'ouverture de l'onglet Tirage.
 
@@ -37,7 +38,7 @@ js/util.js               Petites fonctions sans dépendance
 sw.js                    Service worker (mode hors ligne)
 data/releases.json       Les sorties (un an passé et un an à venir), régénérées chaque nuit
 data/catalog.json        Le catalogue du tirage au sort, régénéré chaque nuit
-scripts/build-data.mjs   Préparation des deux fichiers de données depuis TMDB et TVmaze
+scripts/build-data.mjs   Préparation des deux fichiers de données depuis TMDB
 scripts/serve.mjs        Serveur local pour essayer l'appli
 .github/workflows/data.yml  Mise à jour nocturne des sorties
 GOOGLE.md                Mise en place de la connexion Google Agenda
@@ -58,5 +59,5 @@ node scripts/serve.mjs          # http://localhost:8080
 2. Ajouter le secret `TMDB_API_KEY` (Settings > Secrets and variables > Actions).
 3. Pour la connexion Google Agenda : voir [GOOGLE.md](GOOGLE.md).
 
-Données [TMDB](https://www.themoviedb.org/) et [TVmaze](https://www.tvmaze.com/). Cette appli utilise
+Données [TMDB](https://www.themoviedb.org/). Cette appli utilise
 l'API TMDB sans être approuvée ni certifiée par TMDB.

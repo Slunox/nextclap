@@ -57,7 +57,7 @@ export function fromItem(it, date) {
     id: it.id, date, title: it.title, kind: it.kind, platform: it.platform,
     ...(it.network ? { network: it.network } : {}),
     ...(it.poster ? { poster: it.poster } : it.posterUrl ? { posterUrl: it.posterUrl } : {}),
-    // Les saisons « 2026 » de TVmaze ne sont pas des numéros de saison.
+    // Les saisons « 2026 » (anciennes données venues de TVmaze) ne sont pas des numéros de saison.
     ...(it.season && it.season < 1900 ? { season: it.season } : {}),
   };
 }

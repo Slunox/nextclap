@@ -8,8 +8,9 @@
 //  - Films au cinéma : TMDB, sorties en salle en France (types 2 et 3).
 //  - Films en streaming : TMDB, sorties « digitales » en France (type 4) ; la plateforme est dans la note
 //    de la date de sortie (« Netflix », « Canal+ »…) ou, à défaut, dans les plateformes d'abonnement.
-//  - Séries : TMDB (séries des plateformes et chaînes suivies dont une saison commence dans la période)
-//    complété par TVmaze (programme des plateformes jour par jour), pour les saisons que TMDB n'a pas datées.
+//  - Séries : TMDB, séries des plateformes et chaînes suivies dont une saison commence dans la période.
+//    S'y ajoutent les séries d'autres chaînes (MGM+, AMC…) qu'on peut regarder en France : rangées sous leur
+//    plateforme française, ou sous « Autre » (Crunchyroll, ADN…) quand elle n'est pas suivie.
 //    Pour les saisons diffusées en plusieurs fois, la date de chaque épisode (TMDB, eps).
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -68,14 +69,6 @@ const tmdb = (path, params = {}) => {
   const q = new URLSearchParams({ ...(TOKEN ? {} : { api_key: KEY }), language: 'fr-FR', ...params });
   return getJSON(`https://api.themoviedb.org/3${path}?${q}`, 4, TOKEN ? { Authorization: `Bearer ${KEY}` } : {});
 };
-// TVmaze : 20 appels par 10 secondes au maximum.
-let lastMaze = 0;
-async function tvmaze(path) {
-  const wait = lastMaze + 550 - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastMaze = Date.now();
-  return getJSON(`https://api.tvmaze.com${path}`);
-}
 // Exécute fn sur chaque élément, `n` à la fois.
 async function pool(items, n, fn) {
   const out = new Array(items.length);
@@ -101,12 +94,6 @@ const GENRE_SPLIT = {
   'Reality': ['Téléréalité'],
   'Soap': [], 'Talk': [], 'News': [], 'Téléfilm': [],
 };
-const MAZE_GENRES = {
-  Action: 'Action', Adventure: 'Aventure', Anime: 'Animation', Children: 'Jeunesse', Comedy: 'Comédie',
-  Crime: 'Crime', Drama: 'Drame', Espionage: 'Thriller', Family: 'Familial', Fantasy: 'Fantastique',
-  History: 'Histoire', Horror: 'Horreur', Music: 'Musique', Mystery: 'Mystère', Romance: 'Romance',
-  'Science-Fiction': 'Science-Fiction', Supernatural: 'Fantastique', Thriller: 'Thriller', War: 'Guerre', Western: 'Western',
-};
 const genresOf = list => [...new Set((list || []).flatMap(g => GENRE_SPLIT[g.name] ?? [g.name]))];
 
 // Titre et résumé : le français, sinon l'anglais, sinon l'original. TMDB donne l'original quand il n'a pas
@@ -119,7 +106,6 @@ function texts(x, nameKey) {
   if (!LATIN.test(title) && en[nameKey] && LATIN.test(en[nameKey])) title = en[nameKey];
   return { title, overview: x.overview || en.overview || '' };
 }
-const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, '');
 
 const clip = (s, n = 450) => {
   s = (s || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
@@ -197,6 +183,27 @@ function showPlatform(show) {
   for (const n of show.networks || []) { const p = platformOf(n.name); if (p) return { platform: p, network: n.name }; }
   return null;
 }
+// Services où la série se regarde en France (abonnement, gratuit ou avec pub) : [{ key, name }], key null pour un
+// service non suivi. « MUBI Amazon Channel » est MUBI, vendu dans Prime Video : on garde MUBI.
+function frServices(show) {
+  const fr = show['watch/providers']?.results?.FR || {};
+  const out = [];
+  for (const p of ['flatrate', 'ads', 'free'].flatMap(k => fr[k] || [])) {
+    const name = p.provider_name.replace(/\s+(amazon|apple tv)\s+channel$/i, '').trim();
+    const key = platformOf(name);
+    if (!out.some(o => o.name === name)) out.push({ key: key && key !== 'tv' ? key : null, name });
+  }
+  return out;
+}
+// Série d'une chaîne non suivie : où la regarder en France. Une plateforme suivie d'abord ; sinon « Autre », avec
+// le nom du service (comme la chaîne pour la télé). Les séries peu connues sont laissées de côté, comme les films.
+function frPlatform(show) {
+  if (!show.poster_path || show.popularity < 0.5) return null;
+  const fr = frServices(show);
+  const known = fr.find(s => s.key);
+  if (known) return { platform: known.key };
+  return fr.length ? { platform: 'other', network: fr[0].name } : null;
+}
 // Sort-elle en France ? Les plateformes suivies diffusent aussi des séries réservées à d'autres pays
 // (« Quiz from God » : Prime Video au Japon, pas en France). TMDB dit où une série se regarde, pays par pays :
 //  - disponible en France sur une plateforme suivie : oui (sur celle-là) ;
@@ -205,9 +212,9 @@ function showPlatform(show) {
 //    ou un résumé en français.
 // Les chaînes françaises (TF1, France 2…) sont toujours gardées.
 function franceOf(show, platform, date) {
-  if (platform === 'tv') return { platform };
+  if (platform === 'tv' || platform === 'other') return { platform };
   const wp = show['watch/providers']?.results || {};
-  const fr = ['flatrate', 'ads', 'free'].flatMap(k => wp.FR?.[k] || []).map(p => platformOf(p.provider_name)).filter(k => k && k !== 'tv');
+  const fr = frServices(show).map(s => s.key).filter(Boolean);
   if (fr.length) return fr.includes(platform) ? { platform } : { platform: fr[0] };
   if (Object.keys(wp).length && date <= TODAY) return { platform, notFr: true };
   const french = (show.translations?.translations || []).some(t => t.iso_639_1 === 'fr' && (t.data?.name || t.data?.overview));
@@ -219,7 +226,7 @@ function seriesItem(show, season, date, platform0, network) {
   return {
     id: `t${show.id}-s${season}`, kind: 'serie', title,
     original: show.original_name !== title ? show.original_name : undefined,
-    date, platform, network: platform === 'tv' ? network : undefined, season, label: seasonLabel(season),
+    date, platform, network: platform === 'tv' || platform === 'other' ? network : undefined, season, label: seasonLabel(season),
     genres: genresOf(show.genres), overview: clip(overview), poster: show.poster_path || undefined,
     popularity: Math.round(show.popularity * 10) / 10, url: `https://www.themoviedb.org/tv/${show.id}`,
     trailer: season === 1 ? trailerOf(show) : undefined, notFr,
@@ -227,16 +234,21 @@ function seriesItem(show, season, date, platform0, network) {
 }
 
 async function series() {
-  const found = (await Promise.all(PERIODS.map(([gte, lte]) => discoverAll('/discover/tv', {
-    with_networks: TMDB_NETWORKS, 'air_date.gte': gte, 'air_date.lte': lte, sort_by: 'popularity.desc',
-  }, 15)))).flat();
-  const shows = new Map(); // id TMDB -> détails
+  // Toutes les pages (une trentaine par période pour les chaînes, une cinquantaine pour la France) : les séries
+  // peu connues des plateformes suivies sont aussi des sorties.
+  const found = (await Promise.all(PERIODS.flatMap(([gte, lte]) => [
+    discoverAll('/discover/tv', { with_networks: TMDB_NETWORKS, 'air_date.gte': gte, 'air_date.lte': lte, sort_by: 'popularity.desc' }, 40),
+    // Les autres : celles qu'on peut regarder en France, quelle que soit la chaîne d'origine.
+    discoverAll('/discover/tv', {
+      watch_region: 'FR', with_watch_monetization_types: 'flatrate|free|ads', without_genres: [...SKIP_TV_GENRES].join('|'),
+      'air_date.gte': gte, 'air_date.lte': lte, sort_by: 'popularity.desc',
+    }, 60),
+  ]))).flat();
   const details = await pool([...new Set(found.map(s => s.id))], 8, id => tmdb(`/tv/${id}`, { append_to_response: 'translations,videos,watch/providers', include_video_language: 'fr,en' }));
   const items = new Map();
   for (const show of details) {
     if (!show || show.genres.some(g => SKIP_TV_GENRES.has(g.id))) continue;
-    shows.set(show.id, show);
-    const where = showPlatform(show);
+    const where = showPlatform(show) || frPlatform(show);
     if (!where) continue;
     for (const s of show.seasons || []) {
       if (s.season_number > 0 && inRange(s.air_date)) {
@@ -246,53 +258,6 @@ async function series() {
     }
   }
 
-  // TVmaze : premiers épisodes de saison sur les plateformes, jour par jour.
-  const days = Array.from({ length: PAST + DAYS + 1 }, (_, i) => addDays(FROM, i));
-  const premieres = [];
-  for (const day of days) {
-    const list = (await tvmaze(`/schedule/web?date=${day}`)) || [];
-    for (const e of list) {
-      const sh = e._embedded?.show;
-      if (!sh || e.number !== 1 || !['Scripted', 'Animation', 'Documentary', 'Reality'].includes(sh.type)) continue;
-      const platform = platformOf(sh.webChannel?.name || sh.network?.name);
-      if (!platform || platform === 'tv') continue;
-      premieres.push({ e, sh, platform, date: e.airdate || day });
-    }
-  }
-  const unique = [...new Map(premieres.map(p => [`${p.sh.id}-${p.e.season}`, p])).values()];
-  // Même série, même plateforme, à moins de trois semaines : c'est la même sortie (dates qui diffèrent d'un jour
-  // entre les deux sources, ou titre que TMDB n'a pas su relier).
-  const near = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) < 864e5 * 21;
-  const already = (pred, date) => [...items.values()].some(it => pred(it) && near(it.date, date));
-  await pool(unique, 4, async ({ e, sh, platform, date }) => {
-    if (already(it => it.platform === platform && (norm(it.title) === norm(sh.name) || norm(it.original) === norm(sh.name)), date)) return;
-    // Retrouve la série dans TMDB pour le titre et le résumé en français.
-    let id = null;
-    for (const [src, val] of [['imdb_id', sh.externals?.imdb], ['tvdb_id', sh.externals?.thetvdb]]) {
-      if (!val || id) continue;
-      const f = await tmdb(`/find/${val}`, { external_source: src });
-      id = f?.tv_results?.[0]?.id ?? null;
-    }
-    if (id) {
-      // Une saison « 2026 » chez TVmaze n'a pas de sens pour TMDB : on la garde seulement si TMDB n'a rien.
-      if (already(it => it.id.startsWith(`t${id}-s`), date)) return;
-      const show = shows.get(id) || await tmdb(`/tv/${id}`, { append_to_response: 'translations,videos,watch/providers', include_video_language: 'fr,en' });
-      if (show && !show.genres.some(g => SKIP_TV_GENRES.has(g.id))) {
-        const season = e.season > 1900 ? (show.seasons?.filter(s => s.season_number > 0).length || 1) : e.season;
-        const it = seriesItem(show, season, date, platform);
-        if (!items.has(it.id)) items.set(it.id, it);
-        return;
-      }
-    }
-    const it = {
-      id: `z${sh.id}-s${e.season}`, kind: 'serie', title: sh.name, date, platform,
-      season: e.season, label: e.season > 1900 ? 'Nouvelle saison' : seasonLabel(e.season),
-      genres: [...new Set(sh.genres.map(g => MAZE_GENRES[g]).filter(Boolean))], overview: clip(sh.summary),
-      posterUrl: sh.image?.medium || undefined, popularity: 0, url: sh.url,
-      notFr: true, // inconnue de TMDB : rien ne dit qu'elle sort en France
-    };
-    items.set(it.id, it);
-  });
   const list = [...items.values()];
   await addEpisodes(list);
   return list;
@@ -307,7 +272,7 @@ async function addEpisodes(list) {
   const byShow = new Map(); // id TMDB -> saisons
   for (const it of list) {
     const m = /^t(\d+)-s\d+$/.exec(it.id);
-    if (!m || it.date < EPS_FROM || it.season > 1900) continue;
+    if (!m || it.date < EPS_FROM) continue;
     if (!byShow.has(m[1])) byShow.set(m[1], []);
     byShow.get(m[1]).push(it);
   }
@@ -384,4 +349,4 @@ writeFileSync(join(ROOT, 'data', 'releases.json'), JSON.stringify(out));
 const count = k => items.filter(i => i.platform === k).length;
 console.log(`${items.length} sorties du ${FROM} au ${TO} (${films.length} films, ${shows.length} séries) en ${Math.round((Date.now() - t0) / 1000)} s`);
 console.log(`${items.filter(i => i.notFr).length} séries sans sortie en France connue`);
-console.log(['cinema', 'netflix', 'prime', 'disney', 'canal', 'apple', 'hbo', 'paramount', 'tv'].map(k => `${k} ${count(k)}`).join(' · '));
+console.log(['cinema', 'netflix', 'prime', 'disney', 'canal', 'apple', 'hbo', 'paramount', 'tv', 'other'].map(k => `${k} ${count(k)}`).join(' · '));

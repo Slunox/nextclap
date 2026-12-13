@@ -1,5 +1,5 @@
 // Point d'entrée : chargement des sorties, filtres, affichage, calendrier de l'appli et Google Agenda.
-import { PLATFORMS, PLATFORM } from './platforms.js';
+import { FILTER_PLATFORMS, PLATFORM } from './platforms.js';
 import { esc, today, addDays, daysBetween, dayTitle, load, save, fold } from './util.js';
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
@@ -71,7 +71,7 @@ function renderFilters() {
     .map(([v, l]) => `<button data-when="${v}" aria-pressed="${filters.when === v}">${l}</button>`).join('');
   $('#days').innerHTML = [[7, '7 jours'], [30, '1 mois'], [90, '3 mois'], [365, '1 an']]
     .map(([v, l]) => `<button data-days="${v}" aria-pressed="${filters.days === v}">${l}</button>`).join('');
-  $('#platforms').innerHTML = PLATFORMS
+  $('#platforms').innerHTML = FILTER_PLATFORMS
     .map(p => `<button class="chip" data-platform="${p.key}" aria-pressed="${filters.platforms.includes(p.key)}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
   const genres = [...new Set(data.items.flatMap(it => it.genres))].sort((a, b) => a.localeCompare(b, 'fr'));
   $('#genres').innerHTML = genres

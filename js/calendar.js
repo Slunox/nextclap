@@ -214,7 +214,7 @@ function entryOf(e) {
   const m = SUMMARY.exec(e.summary || '');
   const poster = p.sortiesPoster;
   const platform = p.sortiesPlatform || byLabel(m?.[1]) || 'other';
-  const network = p.sortiesNetwork || (platform === 'tv' ? m?.[1] : undefined);
+  const network = p.sortiesNetwork || (platform === 'tv' || platform === 'other' ? m?.[1] : undefined);
   return {
     id: p.sortiesId, eventId: e.id, date: e.start?.date || (e.start?.dateTime || '').slice(0, 10),
     title: p.sortiesTitle || m?.[2] || e.summary || '', kind: p.sortiesKind || (m?.[3] === 'Film' ? 'film' : 'serie'),
