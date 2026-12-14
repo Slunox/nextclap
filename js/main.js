@@ -241,6 +241,8 @@ function render(keep = false) {
     more(want);
   }
   for (const c of $$('.ffoot .count')) setCount(c, `${items.length} sortie${items.length > 1 ? 's' : ''}`);
+  // Le bouton du panneau (téléphone) dit combien de sorties il va montrer.
+  $('#filters .sdone').textContent = items.length > 1 ? `Voir les ${items.length} sorties` : items.length ? 'Voir la sortie' : 'Aucune sortie';
   const when = new Date(data.generated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   $('#updated').textContent = `Mis à jour le ${when}`;
   // La mise à jour de la nuit a échoué plusieurs fois : on le dit plutôt que de montrer une liste périmée sans prévenir.
@@ -567,6 +569,8 @@ function setView(v) {
   el[v].classList.remove('enter');
   void el[v].offsetWidth;
   el[v].classList.add('enter');
+  const page = el[v];
+  page.addEventListener('animationend', function done(e) { if (e.target === page) { page.classList.remove('enter'); page.removeEventListener('animationend', done); } });
   if (v === 'cal') renderCalendar(); else if (v === 'draw') showDraw(); else render(true);
   window.scrollTo(0, 0);
 }
@@ -595,7 +599,7 @@ function setCount(el, text) {
 function showFilters(on) {
   const sheet = view === 'draw' ? $('#draw .fsheet') : $('#filters');
   for (const x of $$('.fsheet')) if (x !== sheet || !on) x.classList.remove('open');
-  if (on) sheet.classList.add('open');
+  if (on) { sheet.classList.add('open'); sheet.closest('.layout')?.classList.remove('enter'); }
   $('#scrim').hidden = !on;
 }
 $('#scrim').addEventListener('click', () => showFilters(false));

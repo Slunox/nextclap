@@ -65,6 +65,7 @@ function render(animate) {
     (seenHere ? ` · ${seenHere} déjà vu${seenHere > 1 ? 's' : ''}` : '') +
     (seen.size ? ` · <button class="link" data-dreset>Oublier les déjà vus</button>` : '');
   $('#drawBtn').disabled = !left;
+  $('#draw .sdone').textContent = left > 1 ? `Tirer parmi ${left} titres` : left ? 'Voir le titre' : 'Aucun titre à tirer';
   $('#drawBtn span').textContent = pick ? 'Relancer' : 'Tirer au sort';
   for (const b of $('#draw').querySelectorAll('[data-dseen], [data-dcal]')) b.hidden = !pick;
   renderSummary();
@@ -88,7 +89,7 @@ function renderSummary() {
 }
 
 function renderHistory() {
-  const list = history.filter(it => it.id !== pick?.id).slice(0, 6);
+  const list = history.filter(it => it.id !== pick?.id).slice(0, 8);
   $('#drawHist').innerHTML = list.length ? `<h2>Tirés tout à l’heure</h2><div class="hist">${list.map(it => `<button data-dback="${esc(it.id)}">
     ${it.poster ? `<img src="https://image.tmdb.org/t/p/w92${esc(it.poster)}" alt="" loading="lazy">` : `<span class="noimg">${it.kind === 'film' ? '🎬' : '📺'}</span>`}
     <span>${esc(it.title)}</span></button>`).join('')}</div>` : '';
