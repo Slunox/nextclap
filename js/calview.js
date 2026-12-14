@@ -282,6 +282,9 @@ export function openSheet(id, scope = 'one') {
   const missing = it && e.of ? agenda.episodeGroups(it).filter(g => g.date && !agenda.get(`${e.of}-e${g.from}`)).length : 0;
   sheetScope = eps.length > 1 ? scope : 'one';
   const t = today();
+  // La fiche TMDB, même si la sortie n'est plus dans la liste (id « m123… » : film, « t123… » : série).
+  const tm = /^([mt])(\d+)/.exec(e.of || e.id);
+  const url = it?.url || (tm ? `https://www.themoviedb.org/${tm[1] === 'm' ? 'movie' : 'tv'}/${tm[2]}` : '');
   $('#sheetBody').innerHTML = `
     <div class="shead">
       ${img ? `<img src="${esc(img)}" alt="">` : `<span class="noimg">${e.kind === 'film' ? '🎬' : '📺'}</span>`}
@@ -292,14 +295,14 @@ export function openSheet(id, scope = 'one') {
     <p class="sdate">📅 ${esc(cap(fmt(DAY_FMT, e.date)))}${esc(moved)}${e.eventId ? '' : ' · sur cet appareil'}</p>
     ${eps.length > 1 || missing ? `<div class="eplist sseason">
       <div class="legend"><span>La saison dans ton calendrier</span>${missing ? `<button class="link" data-addeps="${esc(e.of)}">Ajouter les ${missing} autre${missing > 1 ? 's' : ''}</button>` : ''}</div>
-      ${eps.map((x, i) => `<button class="ep${x.id === e.id ? ' cur' : x.date < t ? ' past' : ''}" data-open="${esc(x.id)}"${x.id === e.id ? ' aria-current="true"' : ''}>
+      <div class="eps">${eps.map((x, i) => `<button class="ep${x.id === e.id ? ' cur' : x.date < t ? ' past' : ''}" data-open="${esc(x.id)}"${x.id === e.id ? ' aria-current="true"' : ''}>
         <b>${esc(agenda.epRange(x.ep))}</b><span>${esc(fmt(WD_FMT, x.date))} ${esc(fmt(SHORT_FMT, x.date))}</span>
-        <small>${x.id === e.id ? 'Celui-ci' : x.date < t ? 'Passé' : x.ep[1] === x.epTotal ? 'Dernier' : ''}</small></button>`).join('')}
+        <small>${x.id === e.id ? 'Celui-ci' : x.date < t ? 'Passé' : x.ep[1] === x.epTotal ? 'Dernier' : ''}</small></button>`).join('')}</div>
     </div>` : ''}
     ${it?.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
-    ${it ? `<p>${esc(it.overview || 'Pas encore de résumé.')}</p>` : '<p class="hint">Sortie ajoutée à la main.</p>'}
+    ${it ? `<p class="ov">${esc(it.overview || 'Pas encore de résumé.')}</p>` : url ? '' : '<p class="hint">Sortie ajoutée à la main.</p>'}
     ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
-    ${it ? `<p class="links">${it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')} · ` : ''}${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>` : ''}
+    ${url ? `<p class="links">${it?.runtime ? `<span>${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')}</span>` : ''}${it?.trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a>` : ''}<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Voir la fiche</a></p>` : ''}
     ${eps.length > 1 ? `<p class="scopel">Retirer ou changer la date de</p>
     <div class="seg scope" role="group" aria-label="Retirer ou changer la date de">
       <button data-scope="one" aria-pressed="${sheetScope === 'one'}">Cet épisode</button><button data-scope="season" aria-pressed="${sheetScope === 'season'}">Toute la saison</button>
@@ -309,6 +312,9 @@ export function openSheet(id, scope = 'one') {
       <button class="btn primary" data-move="${esc(id)}">Changer la date</button>
     </div>`;
   if (!$('#sheet').open) $('#sheet').showModal();
+  // L'épisode ouvert visible dans la liste (qui défile seule).
+  const cur = $('#sheetBody .eps .cur');
+  if (cur) cur.parentElement.scrollTop = cur.offsetTop - cur.parentElement.offsetTop - 40;
 }
 
 function setupSheet() {

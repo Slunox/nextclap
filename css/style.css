@@ -49,6 +49,9 @@ html { scrollbar-gutter: stable; }
 ::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
 ::-webkit-scrollbar-thumb:active { background-color: var(--accent); border-width: 2px; }
 ::-webkit-scrollbar-corner { background: transparent; }
+/* Dans un cadre arrondi, la barre s'arrête avant les coins au lieu de les dépasser. */
+dialog::-webkit-scrollbar-track { margin-block: 18px; }
+.eps::-webkit-scrollbar-track, #dlgEpList::-webkit-scrollbar-track, .results::-webkit-scrollbar-track { margin-block: 8px; }
 /* Firefox (sans les réglages ci-dessus) : la même couleur, en fin. */
 @supports not selector(::-webkit-scrollbar) {
   * { scrollbar-width: thin; scrollbar-color: var(--line2) transparent; }
@@ -637,6 +640,16 @@ footer p { margin: 10px 0 0; }
   border: 1px solid var(--line2); border-radius: 20px; background: var(--bg2); color: var(--fg);
   padding: 18px; width: min(540px, calc(100% - 24px)); max-height: calc(100% - 48px); overflow: auto;
 }
+/* La fenêtre tient dans l'écran : c'est la liste des épisodes (et un long résumé) qui défile. */
+.sheet[open] { display: flex; flex-direction: column; overflow: hidden; }
+#sheetBody { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+#sheetBody > * { flex-shrink: 0; }
+#sheetBody > .sseason { flex: 0 1 auto; min-height: 150px; display: flex; flex-direction: column; }
+.sheet .sseason .eps { overflow: auto; overscroll-behavior: contain; min-height: 0; }
+#sheetBody > .ov { flex: 0 1 auto; min-height: 4.5em; overflow: auto; }
+.sheet .links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.sheet .links span { color: var(--fg2); margin-right: 4px; }
+.sheet .links .btn { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; font-size: 13px; text-decoration: none; color: var(--fg); }
 .sheet[open] { animation: up .22s ease; }
 .sheet::backdrop { background: rgba(0, 0, 0, .6); }
 .sheet .shead { display: flex; gap: 14px; align-items: flex-start; }
