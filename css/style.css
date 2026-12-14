@@ -28,6 +28,8 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+/* Place de la barre de défilement toujours gardée : la page ne bouge pas d'une vue à l'autre. */
+html { scrollbar-gutter: stable; }
 body {
   margin: 0;
   background: var(--bg);
@@ -391,19 +393,24 @@ button.ep:hover { background: var(--bg3); }
 /* Téléphone : la fenêtre d'ajout peut être longue (épisodes) */
 #dlg { max-height: calc(100% - 32px); overflow: auto; }
 
-/* ---------- Calendrier sur grand écran : le détail du jour et « À venir » à côté du mois ---------- */
+/* « À venir » : sous le mois ; en semaine et en jour, seulement sur grand écran (à côté, ci-dessous). */
+#cal:not(.month) #calNext { display: none; }
+
+/* ---------- Calendrier sur grand écran : le détail du jour et « À venir » à côté du calendrier ----------
+   Même largeur en mois, semaine et jour ; en semaine et en jour, la colonne ne garde que « À venir ». */
 @media (min-width: 1100px) {
-  #cal.month {
+  #cal {
     max-width: 1240px; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 28px;
   }
   /* La colonne prend la hauteur du calendrier, sans l'allonger (contain: size) : ce qui dépasse y défile,
      au lieu d'allonger la page. */
-  #cal.month .calside {
+  #cal .calside {
     contain: size; overflow: auto; overscroll-behavior: contain;
     padding-right: 4px; scrollbar-width: thin;
   }
   #cal.month #calDay { margin-top: 4px; }
+  #cal:not(.month) #calNext { display: block; }
   /* L'en-tête s'élargit avec le calendrier, pour rester aligné. */
-  body:has(#cal.month:not([hidden])) :is(.bar, .tabs) { max-width: 1240px; }
+  body:has(#cal:not([hidden])) :is(.bar, .tabs) { max-width: 1240px; }
   #cal.month .day { min-height: 104px; }
 }

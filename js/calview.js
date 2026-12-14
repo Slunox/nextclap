@@ -65,9 +65,11 @@ function renderView() {
   for (const b of document.querySelectorAll('#calMode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
   const isMonth = mode === 'month';
   $('#cal').classList.toggle('month', isMonth);
-  for (const id of ['#grid', '#calDay', '#calList', '#calNext']) $(id).hidden = !isMonth;
+  for (const id of ['#grid', '#calDay', '#calList']) $(id).hidden = !isMonth;
   $('#period').hidden = isMonth;
-  if (isMonth) { renderGrid(); renderDay(); renderNext(); } else renderPeriod();
+  // « À venir » : affiché ou non par la feuille de style (en semaine et en jour, sur grand écran seulement).
+  if (isMonth) { renderGrid(); renderDay(); } else renderPeriod();
+  renderNext();
 }
 
 function setMode(m, date = selected) {
