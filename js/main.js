@@ -1,6 +1,6 @@
 // Point d'entrée : chargement des sorties, filtres, affichage, calendrier de l'appli et Google Agenda.
 import { FILTER_PLATFORMS, PLATFORM } from './platforms.js';
-import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool } from './util.js';
+import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, setSeg } from './util.js';
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
 import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
@@ -8,6 +8,7 @@ import { initDraw, showDraw } from './draw.js';
 import { CONFIG } from './config.js';
 
 const $ = sel => document.querySelector(sel);
+const $$ = sel => [...document.querySelectorAll(sel)];
 const K_FILTERS = 'sorties.filters';
 const SHORT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 const short = iso => SHORT.format(new Date(iso + 'T12:00:00'));
@@ -20,6 +21,8 @@ let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (ti
 let open = null; // sortie dépliée
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
+const POSTER_BIG = 'https://image.tmdb.org/t/p/w342';
+let heroId = null; // sortie « À la une »
 
 // ---------- Données ----------
 async function loadData() {
@@ -44,18 +47,19 @@ const K_FRONLY = 'sorties.frOnly';
 let frOnly = load(K_FRONLY, false);
 const shownItems = () => (data?.items || []).filter(it => !frOnly || !it.notFr);
 
-function visibleItems() {
+function visibleItems(over) {
+  const f = over ? { ...filters, ...over } : filters;
   const t = today();
-  const past = filters.when === 'past';
-  const from = past ? addDays(t, -filters.days) : t;
-  const to = past ? addDays(t, -1) : addDays(t, filters.days);
-  const q = fold(filters.q.trim());
+  const past = f.when === 'past';
+  const from = past ? addDays(t, -f.days) : t;
+  const to = past ? addDays(t, -1) : addDays(t, f.days);
+  const q = fold(f.q.trim());
   const list = shownItems().filter(it =>
     it.date >= from && it.date <= to &&
-    (filters.type === 'all' || it.kind === filters.type) &&
-    (!filters.platforms.length || filters.platforms.includes(it.platform)) &&
-    (!filters.genres.length || it.genres.some(g => filters.genres.includes(g))) &&
-    (!filters.onlyAdded || agenda.has(it.id)) &&
+    (f.type === 'all' || it.kind === f.type) &&
+    (!f.platforms.length || f.platforms.includes(it.platform)) &&
+    (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
+    (!f.onlyAdded || agenda.has(it.id)) &&
     (!q || fold(it.title).includes(q) || fold(it.original).includes(q))
   );
   // Déjà sortis : du plus récent au plus ancien (les plus connus d'abord dans chaque journée, comme à venir).
@@ -63,23 +67,65 @@ function visibleItems() {
 }
 
 // ---------- Filtres ----------
+const ICON_TICK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+const ICON_CHEV = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const GENRES_SHOWN = 8;
+let genresOpen = false;
+let genreKey = '';
+let shownGenres = new Set();
+// Sorties ajoutées : une par sortie (les épisodes d'une même saison comptent pour une).
+const addedCount = () => new Set(agenda.all().map(e => e.of || e.id)).size;
+
 function renderFilters() {
-  $('#type').innerHTML = [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']]
-    .map(([v, l]) => `<button data-type="${v}" aria-pressed="${filters.type === v}">${l}</button>`).join('');
-  $('#when').innerHTML = [['upcoming', 'À venir'], ['past', 'Déjà sortis']]
-    .map(([v, l]) => `<button data-when="${v}" aria-pressed="${filters.when === v}">${l}</button>`).join('');
-  $('#days').innerHTML = [[7, '7 jours'], [30, '1 mois'], [90, '3 mois'], [365, '1 an']]
-    .map(([v, l]) => `<button data-days="${v}" aria-pressed="${filters.days === v}">${l}</button>`).join('');
-  $('#platforms').innerHTML = FILTER_PLATFORMS
-    .map(p => `<button class="chip" data-platform="${p.key}" aria-pressed="${filters.platforms.includes(p.key)}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
-  const genres = [...new Set(data.items.flatMap(it => it.genres))].sort((a, b) => a.localeCompare(b, 'fr'));
-  $('#genres').innerHTML = genres
-    .map(g => `<button class="chip" data-genre="${esc(g)}" aria-pressed="${filters.genres.includes(g)}">${esc(g)}</button>`).join('');
-  $('#onlyAdded').checked = filters.onlyAdded;
-  const n = filters.genres.length + (filters.onlyAdded ? 1 : 0);
-  $('#more').textContent = n ? `Filtres (${n})` : 'Filtres';
-  $('#more').classList.toggle('on', n > 0);
-  $('#reset').hidden = JSON.stringify({ ...filters, q: '' }) === JSON.stringify(DEFAULT_FILTERS);
+  for (const el of $$('[data-seg=type]')) setSeg(el, [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'type');
+  setSeg($('#when'), [['upcoming', 'À venir'], ['past', 'Déjà sortis']], filters.when, 'when');
+  setSeg($('#days'), [[7, '7 jours'], [30, '1 mois'], [90, '3 mois'], [365, '1 an']], filters.days, 'days');
+  // Plateformes : créées une fois, puis seulement mises à jour (les couleurs passent en douceur).
+  for (const el of $$('[data-chips=platforms]')) {
+    if (!el.children.length) el.innerHTML = FILTER_PLATFORMS
+      .map(p => `<button class="chip" data-platform="${p.key}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
+    for (const b of el.children) b.setAttribute('aria-pressed', String(filters.platforms.includes(b.dataset.platform)));
+  }
+  setCount($('#platN'), filters.platforms.length || '');
+  $('[data-clear=platforms]').hidden = !filters.platforms.length;
+  if (data) renderGenres();
+  $('#onlyAdded').setAttribute('aria-checked', String(filters.onlyAdded));
+  const n = addedCount();
+  $('#addedCount').textContent = n ? `${n} sortie${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Rien d’ajouté pour l’instant';
+  $('#reset').disabled = JSON.stringify({ ...filters, q: '' }) === JSON.stringify(DEFAULT_FILTERS);
+  // Téléphone : nombre de filtres réglés dans le panneau (le type et les plateformes restent visibles).
+  const hidden = filters.genres.length + (filters.onlyAdded ? 1 : 0) + (filters.when !== 'upcoming' ? 1 : 0) + (filters.days !== DEFAULT_FILTERS.days ? 1 : 0);
+  $('#filterN').hidden = !hidden;
+  $('#filterN').textContent = hidden;
+  $('#openFilters').setAttribute('aria-label', hidden ? `Filtres, ${hidden} réglé${hidden > 1 ? 's' : ''}` : 'Filtres');
+}
+
+// Genres : les plus fréquents parmi les sorties des autres filtres, avec leur nombre ; les autres sur demande.
+function renderGenres() {
+  const counts = new Map();
+  for (const it of visibleItems({ genres: [] })) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
+  for (const g of filters.genres) if (!counts.has(g)) counts.set(g, 0);
+  const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
+  const list = genresOpen ? all : all.filter(([g], i) => i < GENRES_SHOWN || filters.genres.includes(g));
+  const key = list.map(([g, n]) => g + n).join('|');
+  const chip = ([g, n]) => `${filters.genres.includes(g) ? ICON_TICK : ''}${esc(g)}<small>${n}</small>`;
+  if (key === genreKey) {
+    // Même liste : seules les pastilles qui changent sont redessinées.
+    [...$('#genres').children].forEach((b, i) => {
+      const on = filters.genres.includes(list[i][0]);
+      if (b.getAttribute('aria-pressed') !== String(on)) { b.setAttribute('aria-pressed', String(on)); b.innerHTML = chip(list[i]); }
+    });
+  } else {
+    genreKey = key;
+    $('#genres').innerHTML = list.map(([g, n], i) => `<button class="chip${shownGenres.has(g) ? '' : ' new'}" data-genre="${esc(g)}" aria-pressed="${filters.genres.includes(g)}" style="animation-delay:${Math.min(i, 12) * 15}ms">${chip([g, n])}</button>`).join('');
+    shownGenres = new Set(list.map(([g]) => g));
+  }
+  setCount($('#genreN'), filters.genres.length || '');
+  $('[data-clear=genres]').hidden = !filters.genres.length;
+  const more = $('#moreGenres');
+  more.hidden = all.length <= GENRES_SHOWN;
+  more.setAttribute('aria-expanded', String(genresOpen));
+  more.innerHTML = `${genresOpen ? 'Moins de genres' : `Voir les ${all.length} genres`}${ICON_CHEV}`;
 }
 
 function setFilters(patch) {
@@ -91,7 +137,7 @@ function setFilters(patch) {
 const toggle = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
 
 // ---------- Liste ----------
-function card(it) {
+function card(it, i = 0) {
   const p = PLATFORM[it.platform];
   const img = it.poster ? POSTER + it.poster : it.posterUrl;
   const entries = agenda.forItem(it.id);
@@ -100,15 +146,15 @@ function card(it) {
   // Mise au calendrier à une autre date que sa sortie, ou épisode par épisode : on le rappelle.
   const elsewhere = entry?.ep ? `${entries.length > 1 ? `${entries.length} dates` : agenda.epRange(entry.ep)} dans ton calendrier`
     : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
-  const meta = [it.label, it.network, it.genres.slice(0, 2).join(', '), elsewhere].filter(Boolean).map(esc).join(' · ');
+  const meta = [it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
   const isOpen = open === it.id;
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
   const now = (it.now || []).filter(n => n !== p.label);
-  return `<article class="card${isOpen ? ' open' : ''}" data-id="${esc(it.id)}">
+  return `<article class="card${isOpen ? ' open' : ''}" data-id="${esc(it.id)}" style="--d:${Math.min(i, 14)}">
     <button class="main" data-toggle aria-expanded="${isOpen}">
       ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${it.kind === 'film' ? '🎬' : '📺'}</span>`}
       <span class="txt">
-        <span class="badge" style="--c:${p.color}">${esc(p.label)}</span>
+        <span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span><span class="when">${esc(it.label)}</span></span>
         <strong>${esc(it.title)}</strong>
         <span class="meta">${meta}</span>
       </span>
@@ -120,9 +166,43 @@ function card(it) {
       ${it.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
       <p>${esc(it.overview || 'Pas encore de résumé.')}</p>
       ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
-      <p class="links">${it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')} · ` : ''}${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>
+      <p class="links">${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>
       <p class="links"><button class="link" data-adddate>${entry?.ep ? 'Voir les épisodes dans mon calendrier' : entry ? 'Changer la date dans mon calendrier' : agenda.episodeGroups(it).length ? 'Choisir les épisodes à ajouter' : 'Ajouter au calendrier à une autre date'}</button></p>
     </div>` : ''}
+  </article>`;
+}
+const runtime = it => it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')}` : '';
+
+// ---------- À la une : la sortie la plus attendue des 7 prochains jours (parmi les filtres) ----------
+const LONG = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+function renderHero(items, still = false) {
+  const el = $('#hero');
+  const t = today();
+  const it = filters.when !== 'upcoming' || filters.q.trim() ? null
+    : items.filter(x => x.date <= addDays(t, 7) && (x.poster || x.posterUrl)).sort((a, b) => b.popularity - a.popularity)[0];
+  if (!it) { heroId = null; el.innerHTML = ''; return; }
+  still ||= heroId === it.id;
+  heroId = it.id;
+  const p = PLATFORM[it.platform];
+  const img = it.poster ? POSTER_BIG + it.poster : it.posterUrl;
+  const n = daysBetween(t, it.date);
+  const when = LONG.format(new Date(it.date + 'T12:00:00'));
+  const rel = n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} jours`;
+  const added = agenda.has(it.id) || agenda.forItem(it.id).length > 0;
+  const facts = [it.label, runtime(it), it.genres.slice(0, 2).join(', ')].filter(Boolean).map(esc).join(' · ');
+  el.innerHTML = `<article class="hero" data-id="${esc(it.id)}"${still ? ' style="animation:none"' : ''}>
+    <img src="${esc(img)}" alt="">
+    <div class="txt">
+      <span class="kicker">À la une cette semaine</span>
+      <h2>${esc(it.title)}</h2>
+      <span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span>${esc(when.charAt(0).toUpperCase() + when.slice(1))} · ${rel}<span>· ${facts}</span></span>
+      <p>${esc(it.overview || '')}</p>
+      <div class="acts">
+        <button class="btn ${added ? 'added' : 'primary'}" data-add>${added ? ICON_TICK + 'Dans mon calendrier' : 'Ajouter au calendrier'}</button>
+        ${it.trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a>` : ''}
+        <a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">Fiche TMDB</a>
+      </div>
+    </div>
   </article>`;
 }
 
@@ -144,6 +224,12 @@ function render(keep = false) {
   const want = keep ? Math.max(PAGE, shown) : PAGE;
   moreObserver.disconnect();
   shown = 0;
+  renderHero(items, keep);
+  // Nouvelle liste (filtre changé) : les cartes arrivent les unes après les autres.
+  const list = $('#list');
+  list.classList.toggle('anim', !keep);
+  clearTimeout(render.timer);
+  if (!keep) render.timer = setTimeout(() => list.classList.remove('anim'), 1200);
   if (!items.length) {
     pending = [];
     $('#list').innerHTML = `<p class="empty">${filters.onlyAdded ? 'Aucune sortie ajoutée à l’agenda pour cette période.' : 'Aucune sortie ne correspond à ces filtres.'}</p>`;
@@ -154,7 +240,7 @@ function render(keep = false) {
     $('#list').innerHTML = '<div class="sentinel"></div>';
     more(want);
   }
-  $('#count').textContent = `${items.length} sortie${items.length > 1 ? 's' : ''}`;
+  for (const c of $$('.ffoot .count')) setCount(c, `${items.length} sortie${items.length > 1 ? 's' : ''}`);
   const when = new Date(data.generated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   $('#updated').textContent = `Mis à jour le ${when}`;
   // La mise à jour de la nuit a échoué plusieurs fois : on le dit plutôt que de montrer une liste périmée sans prévenir.
@@ -177,9 +263,11 @@ function more(n = PAGE) {
     if (g && g.date === it.date) g.items.push(it); else groups.push({ date: it.date, items: [it] });
   }
   const last = sentinel.previousElementSibling;
-  if (groups.length && last?.dataset.day === groups[0].date) last.insertAdjacentHTML('beforeend', groups.shift().items.map(card).join(''));
+  let k = 0;
+  const cards = list => list.map(it => card(it, k++)).join('');
+  if (groups.length && last?.dataset.day === groups[0].date) last.querySelector('.cards').insertAdjacentHTML('beforeend', cards(groups.shift().items));
   sentinel.insertAdjacentHTML('beforebegin', groups.map(g =>
-    `<section data-day="${g.date}"><h2>${esc(dayTitle(g.date))} <small>${dayCount.get(g.date)}</small></h2>${g.items.map(card).join('')}</section>`).join(''));
+    `<section data-day="${g.date}"><h2 class="dtitle">${esc(dayTitle(g.date))} <small>${dayCount.get(g.date)}</small></h2><div class="cards">${cards(g.items)}</div></section>`).join(''));
   // Observé à nouveau : si le bas est encore proche (grand écran), l'observateur rappelle tout de suite more().
   moreObserver.unobserve(sentinel);
   if (pending.length) moreObserver.observe(sentinel); else sentinel.remove();
@@ -188,7 +276,9 @@ function more(n = PAGE) {
 function refreshCard(id) {
   const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   const it = data.items.find(x => x.id === id);
-  if (el && it) el.outerHTML = card(it);
+  if (el && it) el.outerHTML = card(it, +el.style.getPropertyValue('--d') || 0);
+  if (id === heroId) renderHero(visibleItems(), true);
+  renderFilters(); // nombre de sorties ajoutées
 }
 
 // ---------- Agenda ----------
@@ -402,11 +492,15 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 function renderAccount() {
   const b = $('#account');
-  if (!cal.apiMode()) { b.hidden = true; return; }
+  const note = $('#syncNote');
+  if (!cal.apiMode()) { b.hidden = true; note.hidden = true; return; }
   b.hidden = false;
   const on = cal.isConnected() || cal.hasConsented();
-  b.textContent = on ? 'Agenda connecté' : 'Connecter Google Agenda';
+  b.textContent = on ? 'Agenda synchronisé' : 'Connecter Google Agenda';
   b.classList.toggle('on', on);
+  note.hidden = false;
+  note.classList.toggle('on', on);
+  note.textContent = on ? `Synchronisé avec l’agenda « ${CONFIG.calendarName} »` : 'Calendrier gardé sur cet appareil. Connecte Google Agenda pour le retrouver partout.';
 }
 
 // ---------- Événements ----------
@@ -418,8 +512,12 @@ document.addEventListener('click', e => {
   else if (t.dataset.days) setFilters({ days: +t.dataset.days });
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
-  else if (t.id === 'more') $('#panel').hidden = !$('#panel').hidden;
-  else if (t.id === 'reset') { $('#q').value = ''; setFilters({ ...DEFAULT_FILTERS }); }
+  else if (t.dataset.clear) setFilters({ [t.dataset.clear]: [] });
+  else if (t.id === 'moreGenres') { genresOpen = !genresOpen; renderGenres(); }
+  else if (t.id === 'onlyAdded') setFilters({ onlyAdded: !filters.onlyAdded });
+  else if (t.id === 'openFilters' || t.dataset.openfilters !== undefined) showFilters(true);
+  else if (t.dataset.closefilters !== undefined) showFilters(false);
+  else if (t.id === 'reset') { for (const q of $$('.q')) q.value = ''; setFilters({ ...DEFAULT_FILTERS }); }
   else if (t.dataset.view) setView(t.dataset.view);
   else if (t.id === 'account') {
     // Déjà autorisé mais connexion expirée : le clic reconnecte (et relit l'agenda).
@@ -429,7 +527,7 @@ document.addEventListener('click', e => {
       cal.connect().then(() => toast('Google Agenda connecté'), err => toast(err.message, true)).finally(renderAccount);
     }
   } else if (t.dataset.toggle !== undefined || t.dataset.add !== undefined || t.dataset.adddate !== undefined) {
-    const id = t.closest('.card').dataset.id;
+    const id = t.closest('[data-id]').dataset.id;
     const it = data.items.find(x => x.id === id);
     if (t.dataset.add !== undefined) onAdd(it);
     else if (t.dataset.adddate !== undefined) {
@@ -443,12 +541,12 @@ document.addEventListener('click', e => {
 });
 // Recherche : la liste est redessinée une fois la frappe posée, pas à chaque lettre.
 let searchTimer;
-$('#q').addEventListener('input', e => {
+for (const q of $$('.q')) q.addEventListener('input', e => {
   filters.q = e.target.value;
+  for (const o of $$('.q')) if (o !== e.target) o.value = e.target.value;
   clearTimeout(searchTimer);
   searchTimer = setTimeout(render, 150);
 });
-$('#onlyAdded').addEventListener('change', e => setFilters({ onlyAdded: e.target.checked }));
 $('#frOnly').checked = frOnly;
 $('#frOnly').addEventListener('change', e => {
   frOnly = e.target.checked;
@@ -458,51 +556,51 @@ $('#frOnly').addEventListener('change', e => {
 });
 
 function setView(v) {
+  if (v === view) return;
   view = v;
-  for (const b of document.querySelectorAll('#view [data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
-  $('#filters').hidden = v !== 'list';
-  $('#searchbar').hidden = v !== 'list';
-  $('#list').hidden = v !== 'list';
-  $('#cal').hidden = v !== 'cal';
-  $('#draw').hidden = v !== 'draw';
-  if (v === 'cal') renderCalendar(); else if (v === 'draw') showDraw(); else render();
+  showFilters(false);
+  document.body.dataset.view = v;
+  for (const b of $$('#view [data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  moveTabPill();
+  const el = { list: $('#sorties'), cal: $('#cal'), draw: $('#draw') };
+  for (const [k, x] of Object.entries(el)) x.hidden = k !== v;
+  el[v].classList.remove('enter');
+  void el[v].offsetWidth;
+  el[v].classList.add('enter');
+  if (v === 'cal') renderCalendar(); else if (v === 'draw') showDraw(); else render(true);
   window.scrollTo(0, 0);
 }
 
-// ---------- En-tête : filtres repliés pendant qu'on fait défiler la liste ----------
-// Vers le bas, les filtres se replient (plus de place sur un téléphone), la recherche reste ; en remontant, ils reviennent.
-// L'en-tête est fixe : body garde la place de l'en-tête déplié (--head), mesurée seulement quand il est
-// déplié et immobile, pour que la liste ne saute pas pendant l'animation.
-const head = $('.top');
-let animating = false;
-function measureHead() {
-  if (!head.classList.contains('compact') && !animating) document.body.style.setProperty('--head', head.offsetHeight + 'px');
+// Menu : la pastille (ou le trait, sur téléphone) se place sous l'onglet choisi.
+function moveTabPill(still = false) {
+  const nav = $('#view');
+  const b = nav.querySelector('[aria-pressed=true]');
+  nav.classList.toggle('still', still);
+  nav.style.setProperty('--x', b.offsetLeft + 'px');
+  nav.style.setProperty('--w', b.offsetWidth + 'px');
 }
-new ResizeObserver(measureHead).observe(head);
-$('.fold').addEventListener('transitionend', e => {
-  if (e.propertyName !== 'grid-template-rows') return;
-  animating = false;
-  measureHead();
-});
-function setCompact(on) {
-  if (head.classList.contains('compact') === on) return;
-  animating = matchMedia('(prefers-reduced-motion: no-preference)').matches;
-  head.classList.toggle('compact', on);
+addEventListener('resize', () => moveTabPill(true));
+moveTabPill(true);
+
+// Un nombre qui change rebondit.
+function setCount(el, text) {
+  if (el.textContent === String(text)) return;
+  el.textContent = text;
+  el.classList.remove('bump');
+  void el.offsetWidth;
+  el.classList.add('bump');
 }
-let lastY = scrollY, ticking = false;
-addEventListener('scroll', () => {
-  if (ticking) return;
-  ticking = true;
-  requestAnimationFrame(() => {
-    ticking = false;
-    const y = scrollY;
-    // Près du haut, en saisie dans la recherche, ou hors de la liste : filtres visibles.
-    if (y < 80 || view !== 'list' || document.activeElement === $('#q')) { setCompact(false); lastY = y; return; }
-    if (Math.abs(y - lastY) < 8) return; // petits mouvements du doigt : on ne bouge pas
-    setCompact(y > lastY);
-    lastY = y;
-  });
-}, { passive: true });
+
+// Téléphone et tablette : les filtres de la vue montent du bas de l'écran.
+function showFilters(on) {
+  const sheet = view === 'draw' ? $('#draw .fsheet') : $('#filters');
+  for (const x of $$('.fsheet')) if (x !== sheet || !on) x.classList.remove('open');
+  if (on) sheet.classList.add('open');
+  $('#scrim').hidden = !on;
+}
+$('#scrim').addEventListener('click', () => showFilters(false));
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#scrim').hidden) showFilters(false); });
+matchMedia('(min-width: 1000px)').addEventListener('change', () => showFilters(false));
 
 initCalendar({
   items: shownItems,
@@ -514,6 +612,8 @@ initCalendar({
   // Un glisser-déposer n'est pas un clic : impossible d'y ouvrir la fenêtre Google.
   needsClick: () => useGoogle() && !cal.isConnected(),
 });
+// Stockage de l'appareil plein : on le dit, au lieu de perdre les ajouts sans rien dire.
+agenda.whenFull(() => toast(cal.apiMode() ? 'Plus de place sur cet appareil : connecte Google Agenda pour garder tes ajouts.' : 'Plus de place sur cet appareil : retire d’anciennes sorties du calendrier.', true));
 initDraw({ add: item => openDialog({ item, date: today() }) });
 renderAccount();
 cal.preload()?.catch(() => {});

@@ -4,7 +4,7 @@
 //
 // Ne fait pas les ajouts elle-même : elle appelle les actions de main.js (ctx), qui s'occupent aussi de Google.
 import { PLATFORMS, platInfo } from './platforms.js';
-import { esc, today, addDays, daysBetween, fold, load, save } from './util.js';
+import { esc, today, addDays, daysBetween, fold, load, save, setSeg } from './util.js';
 import * as agenda from './agenda.js';
 
 const $ = sel => document.querySelector(sel);
@@ -13,6 +13,7 @@ const MONTH_FMT = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numer
 const DAY_FMT = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 const SHORT_FMT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 const WD_FMT = new Intl.DateTimeFormat('fr-FR', { weekday: 'short' });
+const MON_FMT = new Intl.DateTimeFormat('fr-FR', { month: 'short' });
 const POSTER_BIG = 'https://image.tmdb.org/t/p/w185';
 const fmt = (f, iso) => f.format(new Date(iso + 'T12:00:00'));
 const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
@@ -20,9 +21,10 @@ const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
 let ctx = null;
 let month = today().slice(0, 7); // AAAA-MM affiché (mode mois)
 let selected = today(); // jour choisi ; en mode semaine, la semaine qui le contient
-// Affichage : 'month' (grille du mois), 'week' (les 7 jours de la semaine), 'day' (un jour). Mémorisé.
+// Affichage : 'month' (grille du mois) ou 'week' (les 7 jours de la semaine). Mémorisé ; l'ancien mode « jour »
+// redevient le mois (le jour choisi est déjà détaillé dans la colonne, ou sous le mois sur téléphone).
 const K_MODE = 'sorties.calMode';
-let mode = ['month', 'week', 'day'].includes(load(K_MODE, 'month')) ? load(K_MODE, 'month') : 'month';
+let mode = load(K_MODE, 'month') === 'week' ? 'week' : 'month';
 const monday = d => addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
 // Sorties d'un jour : par titre, les épisodes d'une même série dans l'ordre.
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr') || (a.ep?.[0] || 0) - (b.ep?.[0] || 0);
@@ -41,49 +43,71 @@ export function initCalendar(context) {
   $('#cal').addEventListener('keydown', e => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
     const day = e.target.closest?.('.day');
+    const pick = e.target.closest?.('[data-pick]');
+    if (pick) { if (pick.tagName !== 'BUTTON') { e.preventDefault(); select(pick.dataset.pick); } return; }
     const open = e.target.matches?.('[data-open]') && e.target;
     const goday = e.target.matches?.('[data-goday]') && e.target;
     if (open) { e.preventDefault(); openSheet(open.dataset.open); }
-    else if (goday) { e.preventDefault(); setMode('day', goday.dataset.goday); }
+    else if (goday) { e.preventDefault(); select(goday.dataset.goday); }
     else if (day) { e.preventDefault(); select(day.dataset.date); }
   });
   setupDrag();
   setupDialog();
   setupSheet();
+  // Flèches du clavier : mois (ou semaine) précédent ou suivant, quand on n'écrit pas.
+  addEventListener('keydown', e => {
+    if ($('#cal').hidden || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest?.('input, select, textarea, dialog') || document.querySelector('dialog[open]')) return;
+    e.preventDefault();
+    shift(e.key === 'ArrowRight' ? 1 : -1);
+  });
   setupSwipe($('#grid'));
   setupSwipe($('#period'));
 }
 
 export function renderCalendar() {
   if (!ctx) return;
+  itemMap = null;
   renderView();
   renderResults();
 }
 
 // Tout sauf les résultats de recherche.
 function renderView() {
-  for (const b of document.querySelectorAll('#calMode [data-mode]')) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+  setSeg($('#calMode'), [['month', 'Mois'], ['week', 'Semaine']], mode, 'mode');
   const isMonth = mode === 'month';
   $('#cal').classList.toggle('month', isMonth);
-  for (const id of ['#grid', '#calDay', '#calList']) $(id).hidden = !isMonth;
+  $('#grid').hidden = !isMonth;
+  $('#calDayBox').hidden = !isMonth;
   $('#period').hidden = isMonth;
-  // « À venir » : affiché ou non par la feuille de style (en semaine et en jour, sur grand écran seulement).
+  $('#period').className = `period ${mode}`;
   if (isMonth) { renderGrid(); renderDay(); } else renderPeriod();
+  renderStrip();
   renderNext();
 }
 
 function setMode(m, date = selected) {
+  const changed = m !== mode;
   mode = m;
   save(K_MODE, m);
   selected = date;
   month = date.slice(0, 7);
   renderView();
+  if (changed) enter($(m === 'month' ? '#grid' : '#period'));
+}
+// Petite apparition au changement de mode.
+function enter(el) {
+  el.classList.remove('enter', 'from-left', 'from-right');
+  void el.offsetWidth;
+  el.classList.add('enter');
 }
 
 function select(date) {
   selected = date;
   if (date.slice(0, 7) !== month) month = date.slice(0, 7);
   renderView();
+  // Le jour choisi rebondit, et ses sorties arrivent.
+  for (const el of document.querySelectorAll('#cal .sel, #calList')) el.classList.add('tapped');
 }
 
 // ---------- Mois ----------
@@ -104,7 +128,7 @@ function renderGrid() {
     cells.push(`<div class="${cls}" data-date="${d}" role="button" tabindex="0" aria-label="${esc(fmt(DAY_FMT, d))}${list.length ? `, ${list.length} sortie${list.length > 1 ? 's' : ''}` : ''}">
       <span class="num">${+d.slice(8)}</span>
       ${list.slice(0, 3).map(e => { const c = agenda.code(e); return `<span class="ev" draggable="true" data-entry="${esc(e.id)}" style="--c:${platInfo(e.platform).color}" title="${esc(e.title + (c ? ' ' + c : ''))}"><span class="t">${esc(e.title)}</span>${c ? `<b>${esc(c)}</b>` : ''}</span>`; }).join('')}
-      ${list.length > 3 ? `<span class="plus">+${list.length - 3}</span>` : ''}
+      ${list.length > 3 ? `<button class="plus" data-goday="${d}" aria-label="Voir les ${list.length} sorties du jour">+${list.length - 3}</button>` : ''}
     </div>`);
   }
   $('#grid').innerHTML = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'].map(d => `<span class="wd">${d}</span>`).join('') + cells.join('');
@@ -114,35 +138,53 @@ function renderGrid() {
 function renderDay() {
   const list = agenda.onDay(selected).sort(byTitle);
   const t = today();
-  $('#calDay').textContent = selected === t ? 'Aujourd’hui' : cap(fmt(DAY_FMT, selected));
+  $('#calDay').textContent = cap(fmt(DAY_FMT, selected)) + (selected === t ? ' · aujourd’hui' : '');
+  $('#calDayN').textContent = list.length ? `${list.length} sortie${list.length > 1 ? 's' : ''}` : '';
   $('#calList').innerHTML = list.length ? list.map(e => row(e, false)).join('')
     : `<p class="hint">Rien ce jour-là. Cherche une sortie ci-dessus pour l’ajouter${matchMedia('(pointer: fine)').matches ? ', ou glisse-la sur un jour' : ''}.</p>`;
 }
 
-// ---------- Semaine et jour : les jours les uns sous les autres, avec leurs sorties ----------
+// ---------- Semaine : les 7 jours, avec leurs sorties ----------
 function renderPeriod() {
   const t = today();
-  const days = mode === 'week' ? Array.from({ length: 7 }, (_, i) => addDays(monday(selected), i)) : [selected];
-  if (mode === 'week') {
-    const [a, b] = [days[0], days[6]];
-    const sameMonth = a.slice(0, 7) === b.slice(0, 7);
-    $('#month').textContent = `${sameMonth ? +a.slice(8) : fmt(SHORT_FMT, a)} – ${fmt(SHORT_FMT, b)} ${b.slice(0, 4)}`;
-  } else {
-    $('#month').textContent = cap(fmt(DAY_FMT, selected));
-  }
+  const days = Array.from({ length: 7 }, (_, i) => addDays(monday(selected), i));
+  const [a, b] = [days[0], days[6]];
+  const sameMonth = a.slice(0, 7) === b.slice(0, 7);
+  $('#month').textContent = `${sameMonth ? +a.slice(8) : fmt(SHORT_FMT, a)} – ${fmt(SHORT_FMT, b)} ${b.slice(0, 4)}`;
   $('#period').innerHTML = days.map(d => {
     const list = agenda.onDay(d).sort(byTitle);
-    const label = mode === 'week' ? cap(fmt(DAY_FMT, d)) : (d === t ? 'Aujourd’hui' : '');
-    // En semaine, le titre du jour ouvre ce jour.
-    const head = mode === 'week'
-      ? `<h2 data-goday="${d}" role="button" tabindex="0">${esc(label)}${d === t ? ' <em>Aujourd’hui</em>' : ''} <small>${list.length || ''}</small></h2>`
-      : (label ? `<h2>${esc(label)}</h2>` : '');
-    const empty = mode === 'day'
-      ? `<p class="hint">Rien ce jour-là. Cherche une sortie ci-dessus pour l’ajouter${matchMedia('(pointer: fine)').matches ? ', ou glisse-la ici' : ''}.</p>`
-      : '<p class="none">—</p>';
-    return `<section class="pday dropzone${d === t ? ' today' : ''}" data-date="${d}">${head}
-      ${list.length ? `<div class="clist">${list.map(e => row(e, false)).join('')}</div>` : empty}</section>`;
+    // La date en tête d'un jour le choisit.
+    return `<section class="pday dropzone${d === t ? ' today' : ''}${d === selected ? ' sel' : ''}" data-date="${d}">
+      <div class="phead" data-goday="${d}" role="button" tabindex="0" aria-label="${esc(cap(fmt(DAY_FMT, d)))}"><small>${esc(fmt(WD_FMT, d).replace('.', ''))}</small><b>${+d.slice(8)}</b></div>
+      <div class="evs">${list.length ? list.map(mini).join('') : '<p class="none">Rien de prévu</p>'}</div></section>`;
   }).join('');
+}
+
+// Semaine : une sortie en petite carte (colonne sur ordinateur, ligne sur téléphone).
+function mini(e) {
+  const p = platInfo(e.platform);
+  const c = agenda.code(e);
+  return `<div class="wev" style="--c:${p.color}" data-entry="${esc(e.id)}" data-open="${esc(e.id)}" draggable="true" role="button" tabindex="0">
+    ${thumb(e)}<span class="t">${esc(e.title)}</span>${c ? `<span class="code">${esc(c)}</span>` : ''}<span class="w">${esc(p.label)}</span></div>`;
+}
+// ---------- Bandeau des jours (téléphone, en semaine) : trois semaines autour du jour choisi ----------
+function renderStrip() {
+  const el = $('#calStrip');
+  if (mode === 'month') { el.innerHTML = ''; return; }
+  const t = today();
+  const start = addDays(monday(selected), -7);
+  const byDay = new Map();
+  for (const e of agenda.all()) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
+  el.innerHTML = Array.from({ length: 28 }, (_, i) => {
+    const d = addDays(start, i);
+    const list = byDay.get(d) || [];
+    const first = d.slice(8) === '01';
+    return `<button class="dpill${d === selected ? ' sel' : ''}${d === t ? ' today' : ''}" data-pick="${d}" aria-label="${esc(cap(fmt(DAY_FMT, d)))}${list.length ? `, ${list.length} sortie${list.length > 1 ? 's' : ''}` : ''}"${d === selected ? ' aria-current="date"' : ''}>
+      <small>${esc(first ? fmt(MON_FMT, d).replace('.', '') : fmt(WD_FMT, d).replace('.', ''))}</small><b>${+d.slice(8)}</b>
+      <span class="dots">${list.slice(0, 3).map(e => `<i style="--c:${platInfo(e.platform).color}"></i>`).join('')}</span></button>`;
+  }).join('');
+  const sel = el.querySelector('.sel');
+  if (sel) el.scrollLeft = sel.offsetLeft - (el.clientWidth - sel.offsetWidth) / 2;
 }
 
 // Une sortie du calendrier ; un clic dessus ouvre sa fiche (où sont « Changer la date » et « Retirer »).
@@ -154,15 +196,17 @@ function row(e, withDate) {
   const meta = [e.ep ? agenda.epLabel(e) : it?.label, e.network, moved, e.eventId ? '' : 'Sur cet appareil'].filter(Boolean).map(esc).join(' · ');
   const p = platInfo(e.platform);
   const c = agenda.code(e);
-  return `<div class="crow" data-entry="${esc(e.id)}" data-open="${esc(e.id)}" draggable="true" role="button" tabindex="0">
-    ${withDate ? `<span class="when"><b>${esc(fmt(WD_FMT, e.date))}</b>${+e.date.slice(8)}</span>` : ''}
+  return `<div class="crow${withDate && e.date === selected ? ' sel' : ''}" data-entry="${esc(e.id)}" data-open="${esc(e.id)}" draggable="true" role="button" tabindex="0">
+    ${withDate ? `<span class="when${e.date === today() ? ' today' : ''}"><b>${esc(fmt(WD_FMT, e.date))}</b>${+e.date.slice(8)}</span>` : ''}
     ${thumb(e)}
     <span class="txt"><span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span>${c ? `<span class="code">${esc(c)}</span>` : ''}</span>
       <strong>${esc(e.title)}</strong>${meta ? `<span class="meta">${meta}${track(e)}</span>` : ''}</span>
   </div>`;
 }
 // La sortie de la liste d'une entrée (pour un épisode, sa saison).
-const itemOf = e => e && ctx.items().find(it => it.id === (e.of || e.id));
+// Index des sorties (refait à chaque dessin du calendrier : la liste change avec les données ou le filtre France).
+let itemMap = null;
+const itemOf = e => e && (itemMap ||= new Map(ctx.items().map(it => [it.id, it]))).get(e.of || e.id);
 // Date de sortie d'une entrée : celle de son premier épisode pour un épisode.
 const origDate = (e, it) => (e.ep ? it?.eps?.[e.ep[0] - 1] : it?.date) || null;
 
@@ -174,23 +218,48 @@ function track(e) {
   return `<span class="track" aria-hidden="true">${seg}</span>`;
 }
 
-// ---------- À venir : les prochaines sorties du calendrier, sans avoir à parcourir les mois ----------
-const NEXT_MAX = 30;
+// ---------- Colonne de gauche : tout le calendrier, jour par jour ----------
+// Le jour choisi (clic sur un jour) arrive en haut de la liste ; au-dessus, ce qui est passé, en dessous, ce qui arrive.
+// Aujourd'hui et le jour choisi y sont toujours, même sans sortie.
+// Seules les sorties autour du jour choisi sont dessinées (environ BEFORE avant, AFTER après, par jours entiers) ;
+// « Voir avant » et « Voir après » en ajoutent : la colonne reste rapide même avec des années de calendrier.
+const BEFORE = 40, AFTER = 120;
+let scrolledTo = null;
+let range = null; // { from, to, for : jour choisi }
 function renderNext() {
   const t = today();
-  const week = addDays(t, 6);
-  const list = agenda.all().filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date) || a.title.localeCompare(b.title, 'fr'));
-  if (!list.length) {
-    $('#calNext').innerHTML = `<h2>À venir</h2><p class="hint">Rien de prévu. Ajoute des sorties depuis la liste ou avec la recherche ci-dessus.</p>`;
-    return;
-  }
-  const soon = list.filter(e => e.date <= week);
-  const later = list.filter(e => e.date > week).slice(0, Math.max(0, NEXT_MAX - soon.length));
-  const rest = list.length - soon.length - later.length;
-  $('#calNext').innerHTML =
-    (soon.length ? `<h2>Cette semaine <small>${soon.length}</small></h2><div class="clist">${soon.map(e => row(e, true)).join('')}</div>` : '') +
-    (later.length ? `<h2>Plus tard <small>${list.length - soon.length}</small></h2><div class="clist">${later.map(e => row(e, true)).join('')}</div>` : '') +
-    (rest > 0 ? `<p class="hint">Et ${rest} autre${rest > 1 ? 's' : ''} : parcours les mois pour les voir.</p>` : '');
+  if (range?.for !== selected) range = { for: selected, before: BEFORE, after: AFTER };
+  const all = agenda.days();
+  // Jours pris de part et d'autre du jour choisi, jusqu'à avoir assez de sorties.
+  let i = all.findIndex(d => d >= selected);
+  if (i < 0) i = all.length;
+  let lo = i, n = 0;
+  while (lo > 0 && n < range.before) n += agenda.onDay(all[--lo]).length;
+  let hi = i; n = 0;
+  while (hi < all.length && n < range.after) n += agenda.onDay(all[hi++]).length;
+  range.from = lo < i ? all[lo] : selected;
+  range.to = hi > i ? all[hi - 1] : selected;
+  const days = [...new Set([...all.slice(lo, hi), selected, ...(t >= range.from && t <= range.to ? [t] : [])])].sort();
+  const before = lo, after = all.length - hi;
+  const el = $('#calNext');
+  const keepTop = el.scrollHeight - el.scrollTop; // pour « Voir avant » : la liste ne saute pas
+  el.innerHTML = (before ? `<button class="agmore" data-agmore="-1">↑ Voir avant le ${esc(fmt(SHORT_FMT, range.from))} · ${before} jour${before > 1 ? 's' : ''}</button>` : '') + days.map(d => {
+    const list = agenda.onDay(d).sort(byTitle);
+    const cls = ['agday', d < t && 'past', d === t && 'today', d === selected && 'sel', !list.length && 'none'].filter(Boolean).join(' ');
+    return `<section class="${cls}" data-day="${d}">
+      <h3 data-pick="${d}" role="button" tabindex="0"><span>${esc(cap(fmt(DAY_FMT, d)))}${d.slice(0, 4) !== t.slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</span>${d === t ? '<em>Aujourd’hui</em>' : ''}<small>${list.length || ''}</small></h3>
+      ${list.length ? `<div class="clist">${list.map(e => row(e, false)).join('')}</div>` : `<p class="hint">${d === t ? 'Rien aujourd’hui.' : 'Rien ce jour-là.'}</p>`}
+    </section>`;
+  }).join('') + (after ? `<button class="agmore" data-agmore="1">↓ Voir après le ${esc(fmt(SHORT_FMT, range.to))} · ${after} jour${after > 1 ? 's' : ''}</button>` : '');
+  if (renderNext.grew === -1) { el.scrollTop = el.scrollHeight - keepTop; renderNext.grew = 0; return; }
+  // Le jour choisi en haut de la colonne (grand écran : c'est elle qui défile). Seulement quand le jour change,
+  // pour ne pas faire sauter la liste à chaque ajout.
+  // Onglet caché : rien à mesurer, ce sera fait à son ouverture.
+  if (scrolledTo === selected || !el.offsetParent || getComputedStyle(el).overflowY !== 'auto') return;
+  const first = scrolledTo === null;
+  scrolledTo = selected;
+  const sel = el.querySelector('.agday.sel');
+  if (sel) el.scrollTo({ top: sel.offsetTop, behavior: first || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 
 // ---------- Fiche d'une sortie du calendrier ----------
@@ -319,11 +388,20 @@ function onClick(e) {
   const t = e.target;
   if (t.closest('#prevMonth')) return shift(-1);
   if (t.closest('#nextMonth')) return shift(1);
-  if (t.closest('#todayMonth')) return select(today());
+  if (t.closest('#todayMonth')) { select(today()); return enter($(mode === 'month' ? '#grid' : '#period')); }
+  const pick = t.closest('[data-pick]');
+  if (pick) return select(pick.dataset.pick);
+  const more = t.closest('[data-agmore]');
+  if (more) {
+    const n = +more.dataset.agmore;
+    if (n < 0) range.before += BEFORE * 2; else range.after += AFTER;
+    renderNext.grew = n;
+    return renderNext();
+  }
   const m = t.closest('[data-mode]');
   if (m) return setMode(m.dataset.mode);
   const goday = t.closest('[data-goday]');
-  if (goday) return setMode('day', goday.dataset.goday);
+  if (goday) return select(goday.dataset.goday);
   const move = t.closest('[data-move]');
   if (move) return openDialog({ entry: agenda.get(move.dataset.move) });
   const rm = t.closest('[data-remove]');
@@ -340,7 +418,12 @@ function onClick(e) {
     return openDialog({ manual: $('#calq').value.trim(), date: selected });
   }
   const open = t.closest('[data-open]');
-  if (open) return openSheet(open.dataset.open);
+  if (open) {
+    // Liste « À venir » : le jour de la sortie est aussi choisi dans le calendrier.
+    const e = agenda.get(open.dataset.open);
+    if (open.closest('#calNext') && e && e.date !== selected) select(e.date);
+    return openSheet(open.dataset.open);
+  }
   // Titre dans une case du mois (ordinateur) : sa fiche. Sur téléphone ce sont des pastilles, le clic choisit le jour.
   const ev = t.closest('.ev');
   if (ev && matchMedia('(min-width: 561px)').matches) { select(ev.closest('.day').dataset.date); return openSheet(ev.dataset.entry); }
@@ -356,9 +439,10 @@ function shift(n) {
     month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
     renderGrid();
   } else {
-    selected = addDays(selected, n * (mode === 'week' ? 7 : 1));
+    selected = addDays(selected, n * 7);
     month = selected.slice(0, 7);
     renderPeriod();
+    renderStrip();
   }
   // Petit glissement dans le sens du changement.
   const grid = $(mode === 'month' ? '#grid' : '#period');

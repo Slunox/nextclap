@@ -8,7 +8,7 @@
 // id : celui de la sortie (« m123-netflix »), ou « u… » pour une sortie saisie à la main.
 // Un épisode (ou plusieurs sortis le même jour) d'une saison diffusée en plusieurs fois a sa propre entrée :
 // id « t123-s1-e4 », of : id de la saison (« t123-s1 »), ep : [premier, dernier] épisode, epTotal : nombre d'épisodes.
-import { load, save } from './util.js';
+import { load, save, today, addDays } from './util.js';
 
 const K = 'sorties.agenda';
 const K_OLD = 'sorties.added'; // ancienne version : id de la sortie -> id de l'événement Google
@@ -35,6 +35,7 @@ export function init(items) {
   const stored = load(K, null);
   if (stored) {
     entries = stored;
+    version++;
     // Entrées d'avant l'affichage des saisons : la saison vient de la sortie.
     const byId = new Map(items.map(it => [it.id, it]));
     for (const e of Object.values(entries)) {
@@ -53,18 +54,54 @@ export function init(items) {
   persist();
 }
 
-function persist() { save(K, entries); }
+// Sur l'appareil, le passé lointain déjà dans Google Agenda n'est pas gardé : le stockage du navigateur est
+// limité (environ 5 Mo, soit une vingtaine de milliers de dates). Il reste dans Google Agenda. S'il manque encore
+// de la place, on ne garde que la période relue à chaque synchro ; sinon l'appli prévient (whenFull).
+const KEEP_DAYS = 365;
+const SYNC_DAYS = 100;
+let onFull = () => {};
+export function whenFull(fn) { onFull = fn; }
+function compact(days) {
+  const limit = addDays(today(), -days);
+  const out = {};
+  for (const [id, e] of Object.entries(entries)) if (!e.eventId || e.moved || e.date >= limit) out[id] = e;
+  return out;
+}
+function persist() {
+  version++;
+  if (save(K, compact(KEEP_DAYS)) || save(K, compact(SYNC_DAYS))) return;
+  onFull();
+}
+
+// Index (par sortie et par jour), refait seulement après un changement : un gros calendrier reste rapide.
+let version = 0;
+let idx = null;
+function index() {
+  if (idx?.version === version) return idx;
+  const byItem = new Map();
+  const byDay = new Map();
+  for (const e of Object.values(entries)) {
+    const k = e.of || e.id;
+    if (!byItem.has(k)) byItem.set(k, []);
+    byItem.get(k).push(e);
+    if (!byDay.has(e.date)) byDay.set(e.date, []);
+    byDay.get(e.date).push(e);
+  }
+  return (idx = { version, byItem, byDay });
+}
 
 export const get = id => entries[id];
 export const all = () => Object.values(entries);
 // Entrées d'une sortie de la liste : la sortie elle-même, ou ses épisodes (par date).
-export const forItem = id => all().filter(e => e.id === id || e.of === id)
+export const forItem = id => [...(index().byItem.get(id) || [])]
   .sort((a, b) => a.date.localeCompare(b.date) || (a.ep?.[0] || 0) - (b.ep?.[0] || 0));
-export const has = id => all().some(e => e.id === id || e.of === id);
-export const onDay = date => all().filter(e => e.date === date);
+export const has = id => index().byItem.has(id);
+export const onDay = date => [...(index().byDay.get(date) || [])];
+// Jours qui ont au moins une sortie, dans l'ordre.
+export const days = () => [...index().byDay.keys()].sort();
 
-export function put(entry) { entries = { ...entries, [entry.id]: entry }; persist(); }
-export function remove(id) { const { [id]: _, ...rest } = entries; entries = rest; persist(); }
+export function put(entry) { entries[entry.id] = entry; persist(); }
+export function remove(id) { if (id in entries) { delete entries[id]; persist(); } }
 // Retire l'entrée tout de suite ; son événement Google sera supprimé derrière.
 export function removeLater(id) { deleteLater(entries[id]?.eventId); remove(id); }
 // Change la date tout de suite ; l'événement Google sera déplacé derrière (s'il existe déjà).

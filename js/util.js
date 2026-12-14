@@ -33,8 +33,9 @@ export function dayTitle(iso) {
 export function load(key, fallback) {
   try { const v = localStorage.getItem(key); return v == null ? fallback : JSON.parse(v); } catch { return fallback; }
 }
+// Renvoie false si l'enregistrement a échoué (stockage plein ou bloqué).
 export function save(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* tant pis */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); return true; } catch { return false; }
 }
 
 // Retire accents et ponctuation, pour une recherche tolérante.
@@ -51,4 +52,19 @@ export async function pool(items, n, fn) {
     }
   }));
   if (error) throw error;
+}
+
+// Boutons à pastille glissante (.seg.pill) : opts = [[valeur, libellé], …]. Les boutons sont créés une fois,
+// puis seulement mis à jour, pour que la pastille glisse (--i) d'un choix à l'autre.
+export function setSeg(el, opts, cur, attr) {
+  if (!el) return;
+  const key = opts.map(o => o[0]).join('|');
+  if (el.dataset.key !== key) {
+    el.dataset.key = key;
+    el.innerHTML = opts.map(([v, l]) => `<button data-${attr}="${esc(v)}">${esc(l)}</button>`).join('');
+  }
+  const i = Math.max(0, opts.findIndex(([v]) => String(v) === String(cur)));
+  el.style.setProperty('--n', opts.length);
+  el.style.setProperty('--i', i);
+  [...el.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === i)));
 }

@@ -5,96 +5,154 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NextClap</title>
   <meta name="description" content="Les prochaines sorties films et séries en France : cinéma, Netflix, Prime Video, Disney+… à ajouter à Google Agenda.">
-  <meta name="theme-color" content="#101218">
+  <meta name="theme-color" content="#0E1016">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=3">
   <link rel="stylesheet" href="css/style.css">
   <link rel="preload" href="data/releases.json" as="fetch" crossorigin>
 </head>
-<body>
+<body data-view="list">
   <header class="top">
     <div class="bar">
-      <h1><img src="icon.svg?v=3" alt="" width="28" height="28">NextClap</h1>
-      <label class="frtest" title="Test : cache les séries qui ne sortent pas en France"><input id="frOnly" type="checkbox"> France</label>
-      <button id="account" class="account" hidden></button>
-    </div>
-    <nav id="view" class="tabs" aria-label="Affichage">
-      <button data-view="list" aria-pressed="true">Sorties</button>
-      <button data-view="cal" aria-pressed="false">Mon calendrier</button>
-      <button data-view="draw" aria-pressed="false">Tirage</button>
-    </nav>
-    <div class="searchbar" id="searchbar">
-      <input id="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
-    </div>
-    <div class="fold">
-    <div class="filters" id="filters">
-      <div class="row">
-        <div id="type" class="seg" role="group" aria-label="Type"></div>
-        <div id="when" class="seg" role="group" aria-label="Sorties à venir ou déjà sorties"></div>
-        <div id="days" class="seg" role="group" aria-label="Période"></div>
-      </div>
-      <div id="platforms" class="chips scroll" role="group" aria-label="Plateformes"></div>
-      <div class="row">
-        <button id="more" class="link">Filtres</button>
-        <button id="reset" class="link" hidden>Tout réinitialiser</button>
-        <span id="count" class="count"></span>
-      </div>
-      <div id="panel" hidden>
-        <div id="genres" class="chips" role="group" aria-label="Genres"></div>
-        <label class="check"><input id="onlyAdded" type="checkbox"> Seulement les sorties ajoutées à l’agenda</label>
-      </div>
-    </div>
+      <h1 class="brand"><img src="icon.svg?v=3" alt="" width="30" height="30">NextClap</h1>
+      <nav id="view" class="tabs" aria-label="Affichage">
+        <button data-view="list" aria-pressed="true">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4v5M16 4v5"/></svg><span>Sorties</span></button>
+        <button data-view="cal" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.5" class="fill"/></svg><span>Mon calendrier</span></button>
+        <button data-view="draw" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" class="fill"/><circle cx="15" cy="15" r="1.3" class="fill"/><circle cx="15" cy="9" r="1.3" class="fill"/><circle cx="9" cy="15" r="1.3" class="fill"/></svg><span>Tirage</span></button>
+      </nav>
+      <div class="acct"><button id="account" class="account" hidden></button></div>
     </div>
   </header>
 
   <p id="stale" class="stale" role="status" hidden></p>
-  <main id="list"><p class="empty">Chargement des sorties…</p></main>
 
-  <main id="cal" hidden>
-    <div class="calmain">
-    <div class="calsearch">
-      <input id="calq" type="search" placeholder="Chercher un film ou une série à ajouter" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
-      <div id="calres" class="results"></div>
-    </div>
-    <div class="calbar">
-      <div id="calMode" class="seg" role="group" aria-label="Affichage du calendrier">
-        <button data-mode="month">Mois</button><button data-mode="week">Semaine</button><button data-mode="day">Jour</button>
+  <!-- ---------- Sorties ---------- -->
+  <section id="sorties" class="layout">
+    <aside id="filters" class="side fsheet" aria-label="Filtres">
+      <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+      <label class="search f-search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
+      </label>
+      <button id="onlyAdded" class="switchcard" role="switch" aria-checked="false">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>
+        <span class="lbl"><strong>Seulement mon agenda</strong><small id="addedCount"></small></span>
+        <span class="sw" aria-hidden="true"></span>
+      </button>
+      <div class="fgroup f-type"><span class="flabel">Type</span><div class="seg pill" data-seg="type" role="group" aria-label="Type"></div></div>
+      <div class="fgroup"><span class="flabel">Quand</span><div id="when" class="seg pill" role="group" aria-label="Sorties à venir ou déjà sorties"></div></div>
+      <div class="fgroup"><span class="flabel">Période</span><div id="days" class="seg pill" role="group" aria-label="Période"></div></div>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Plateformes <b id="platN"></b></span><button class="link" data-clear="platforms" hidden>Effacer</button></div>
+        <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
       </div>
-      <button id="todayMonth" class="link">Aujourd’hui</button>
-    </div>
-    <div class="calhead">
-      <button id="prevMonth" class="nav" aria-label="Précédent">‹</button>
-      <strong id="month"></strong>
-      <button id="nextMonth" class="nav" aria-label="Suivant">›</button>
-    </div>
-    <div id="grid" class="grid"></div>
-    <div id="period" class="period" hidden></div>
-    </div>
-    <aside class="calside">
-      <h2 id="calDay"></h2>
-      <div id="calList"></div>
-      <div id="calNext"></div>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Genres <b id="genreN"></b></span><button class="link" data-clear="genres" hidden>Effacer</button></div>
+        <div id="genres" class="chips" role="group" aria-label="Genres"></div>
+        <button id="moreGenres" class="more-g" aria-expanded="false"></button>
+      </div>
+      <div class="ffoot">
+        <button id="reset" class="link">Tout réinitialiser</button>
+        <span class="count"></span>
+      </div>
+      <label class="frtest" title="Test : cache les séries qui ne sortent pas en France"><input id="frOnly" type="checkbox"> Test : France seulement</label>
+      <button class="btn primary sdone" data-closefilters>Voir les sorties</button>
     </aside>
+
+    <div class="content">
+      <div class="mtools">
+        <div class="mrow">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
+          </label>
+          <button id="openFilters" class="iconbtn" aria-label="Filtres">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+            <b id="filterN" hidden></b>
+          </button>
+        </div>
+        <div class="seg pill" data-seg="type" role="group" aria-label="Type"></div>
+        <div class="chips scroll" data-chips="platforms" role="group" aria-label="Plateformes"></div>
+      </div>
+      <div id="hero"></div>
+      <main id="list"><p class="empty">Chargement des sorties…</p></main>
+    </div>
+  </section>
+
+  <!-- ---------- Mon calendrier ---------- -->
+  <main id="cal" hidden>
+    <div class="caltop">
+      <div class="calnav">
+        <button id="prevMonth" class="nav" aria-label="Précédent">‹</button>
+        <button id="nextMonth" class="nav" aria-label="Suivant">›</button>
+      </div>
+      <h1 id="month"></h1>
+      <button id="todayMonth" class="btn ghost">Aujourd’hui</button>
+      <div id="calMode" class="seg pill" role="group" aria-label="Affichage du calendrier" style="--n:2">
+        <button data-mode="month">Mois</button><button data-mode="week">Semaine</button>
+      </div>
+    </div>
+    <div class="calbody">
+      <aside class="calside">
+        <div class="calsearch">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <input id="calq" type="search" placeholder="Ajouter un film ou une série" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
+          </label>
+          <div id="calres" class="results"></div>
+        </div>
+        <div id="calNext" class="nextlist"></div>
+        <p id="syncNote" class="sync" hidden></p>
+      </aside>
+      <div class="calmain">
+        <div id="calStrip" class="strip" role="group" aria-label="Jours"></div>
+        <div id="grid" class="grid"></div>
+        <div id="period" class="period" hidden></div>
+        <div id="calDayBox" class="daybox">
+          <div class="dayhead"><h2 id="calDay"></h2><span id="calDayN"></span></div>
+          <div id="calList"></div>
+        </div>
+      </div>
+    </div>
   </main>
 
-  <main id="draw" hidden>
-    <div class="drawf">
-      <div id="drawType" class="seg" role="group" aria-label="Type"></div>
-      <p class="lbl">Années</p>
-      <div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div>
-      <p class="lbl">Genres</p>
-      <div id="drawGenres" class="chips" role="group" aria-label="Genres"></div>
-      <p class="lbl">Plateformes</p>
-      <div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div>
-      <label class="check"><input id="drawGood" type="checkbox"> Seulement les bien notés (7/10 et plus)</label>
+  <!-- ---------- Tirage ---------- -->
+  <section id="draw" class="layout" hidden>
+    <aside class="side fsheet drawf" aria-label="Filtres du tirage">
+      <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+      <div class="fgroup"><span class="flabel">Type</span><div id="drawType" class="seg pill" role="group" aria-label="Type"></div></div>
+      <div class="fgroup"><span class="flabel">Années</span><div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div></div>
+      <div class="fgroup"><span class="flabel">Genres</span><div id="drawGenres" class="chips" role="group" aria-label="Genres"></div></div>
+      <div class="fgroup"><span class="flabel">Plateformes</span><div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div></div>
+      <label class="checkcard"><span>Seulement les bien notés <small>7/10 et plus</small></span><input id="drawGood" type="checkbox"></label>
+      <button class="btn primary sdone" data-closefilters>Voir le tirage</button>
+    </aside>
+    <div class="content">
+      <div class="mtools">
+        <div id="drawSummary" class="chips scroll"></div>
+      </div>
+      <div class="drawhead">
+        <h1>Qu’est-ce qu’on regarde ce soir&nbsp;?</h1>
+        <span id="drawCount" class="count"></span>
+      </div>
+      <div id="drawRes" aria-live="polite"></div>
+      <div class="drawgo">
+        <button id="drawBtn" class="btn primary go">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" class="fill"/><circle cx="15" cy="15" r="1.3" class="fill"/><circle cx="15" cy="9" r="1.3" class="fill"/><circle cx="9" cy="15" r="1.3" class="fill"/></svg>
+          <span>Tirer au sort</span>
+        </button>
+        <button class="btn" data-dseen hidden><span class="l">Déjà vu, un autre</span><span class="s">Déjà vu</span></button>
+        <button class="btn" data-dcal hidden><span class="l">Ajouter au calendrier</span><span class="s">+ Agenda</span></button>
+      </div>
+      <div id="drawHist"></div>
     </div>
-    <div class="drawgo">
-      <button id="drawBtn" class="btn primary">🎲 Tirer au sort</button>
-      <span id="drawCount" class="count"></span>
-    </div>
-    <div id="drawRes" aria-live="polite"></div>
-  </main>
+  </section>
+
+  <div id="scrim" hidden></div>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle"><div id="sheetBody"></div></dialog>
 

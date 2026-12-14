@@ -3,7 +3,7 @@
 // À modifier seulement pour ajouter un fichier à FILES (indispensable au mode hors ligne).
 // Nouvelle icône : changer le ?v= des icônes ici, dans index.html et le manifeste (Chrome ne met à jour
 // l'icône d'une appli installée que si son adresse change).
-const CACHE = 'sorties-3';
+const CACHE = 'sorties-4';
 // Affiches à part : gardées d'une version à l'autre de l'appli, limitées aux plus récentes.
 const IMG_CACHE = 'sorties-img';
 const IMG_MAX = 400;
