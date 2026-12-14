@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confidentialité – NextClap</title>
+  <meta name="theme-color" content="#101218">
+  <link rel="icon" href="icon.svg?v=3" type="image/svg+xml">
+  <style>
+    body { margin: 0; background: #101218; color: #EEF0F5; font: 16px/1.6 system-ui, sans-serif; }
+    main { max-width: 720px; margin: 0 auto; padding: 32px 20px 64px; }
+    h1 { display: flex; align-items: center; gap: 10px; font-size: 26px; }
+    h2 { font-size: 18px; margin-top: 32px; }
+    a { color: #F5B83D; }
+    code { font-size: 14px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1><img src="icon.svg?v=3" alt="" width="32" height="32">Confidentialité</h1>
+  <p>NextClap liste les prochaines sorties de films et de séries en France, et permet de les ajouter à un
+    calendrier et, si on le souhaite, à Google Agenda. Cette page explique quelles données l’appli utilise.
+    Dernière mise à jour : 14 décembre 2026.</p>
+
+  <h2>Sans compte Google</h2>
+  <p>L’appli ne demande ni compte ni inscription. Le calendrier de l’appli, les filtres et les titres déjà vus
+    sont enregistrés uniquement sur ton appareil (stockage du navigateur). Ils ne sont envoyés nulle part.</p>
+
+  <h2>Avec Google Agenda</h2>
+  <p>Si tu connectes Google Agenda, l’appli demande deux accès :</p>
+  <ul>
+    <li><code>calendar.app.created</code> : créer un agenda « NextClap » et gérer ses événements. L’appli ne voit
+      ni ne modifie le reste de ton agenda ;</li>
+    <li><code>calendar.calendarlist.readonly</code> : voir la liste de tes agendas, pour retrouver cet agenda
+      depuis un autre appareil, et l’adresse de ton compte, pour te reconnecter sans rien redemander.</li>
+  </ul>
+  <p>Les événements ajoutés (titre de la sortie, date, plateforme) sont enregistrés dans ton Google Agenda.</p>
+  <p>Pour que tu restes connecté, un petit service hébergé chez Cloudflare garde un jeton d’accès Google pour
+    chaque appareil connecté, sous un identifiant aléatoire. Il ne contient ni ton adresse ni tes événements,
+    et il ne sert qu’à redonner à l’appli un accès à Google Agenda. Il ne lit jamais tes agendas.</p>
+  <p>L’utilisation des données reçues des API Google respecte la
+    <a href="https://developers.google.com/terms/api-services-user-data-policy" target="_blank" rel="noopener">politique
+    relative aux données utilisateur des services d’API Google</a>, y compris les exigences d’utilisation limitée.
+    Aucune donnée n’est vendue, partagée, utilisée pour de la publicité ou pour entraîner des modèles.</p>
+
+  <h2>Retirer l’accès</h2>
+  <p>« Déconnecter » dans l’appli oublie la connexion de cet appareil. Pour retirer l’accès partout :
+    <a href="https://myaccount.google.com/connections" target="_blank" rel="noopener">compte Google &gt; Applications
+    tierces connectées</a> &gt; NextClap. L’agenda « NextClap » reste dans ton Google Agenda : tu peux le supprimer
+    toi-même.</p>
+
+  <h2>Données des films et séries</h2>
+  <p>Les informations sur les sorties et les affiches viennent de
+    <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. Les affiches sont chargées
+    depuis leurs serveurs.</p>
+
+  <h2>Contact</h2>
+  <p>Une question : <a href="https://github.com/Slunox/nextclap/issues" target="_blank" rel="noopener">ouvrir un
+    ticket sur GitHub</a>.</p>
+
+  <p><a href="./">Retour à NextClap</a></p>
+</main>
+</body>
+</html>
