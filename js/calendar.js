@@ -111,7 +111,8 @@ export function disconnect() {
 let quiet = false;
 function needClick() { const e = new Error('Connexion Google à refaire'); e.needClick = true; return e; }
 
-async function api(path, { method = 'GET', body } = {}, retry = true) {
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function api(path, { method = 'GET', body } = {}, retry = true, tries = 0) {
   if (quiet && !isConnected()) throw needClick();
   await connect();
   const res = await fetch(API + path, {
@@ -119,7 +120,15 @@ async function api(path, { method = 'GET', body } = {}, retry = true) {
     headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined,
   });
-  if (res.status === 401 && retry) { forgetToken(); return api(path, { method, body }, false); }
+  if (res.status === 401 && retry) { forgetToken(); return api(path, { method, body }, false, tries); }
+  // Trop de demandes d'un coup (plusieurs épisodes envoyés en parallèle) : Google demande d'attendre un peu.
+  if ((res.status === 429 || res.status === 403) && tries < 4) {
+    const reason = res.status === 429 ? 'rateLimitExceeded' : (await res.clone().json().catch(() => null))?.error?.errors?.[0]?.reason;
+    if (/rateLimitExceeded/i.test(reason || '')) {
+      await wait(500 * 2 ** tries + Math.random() * 300);
+      return api(path, { method, body }, retry, tries + 1);
+    }
+  }
   if (res.status === 204 || res.status === 410) return null;
   if (!res.ok) { const e = new Error(`Google Agenda : erreur ${res.status}`); e.status = res.status; throw e; }
   return res.json();
@@ -227,11 +236,16 @@ function entryOf(e) {
 
 // Ajoute la sortie à la date de l'entrée et renvoie l'identifiant de l'événement. Une sortie déjà présente
 // n'est pas dupliquée : elle est déplacée à cette date si besoin.
-export async function addEvent(entry, item) {
+// known : les événements déjà lus (voir eventsOf), pour ne pas redemander à Google pour chaque épisode ; une
+// sortie absente de known n'est pas dans l'agenda.
+export async function addEvent(entry, item, { known } = {}) {
   const cal = encodeURIComponent(await calendarId());
-  const prop = encodeURIComponent(`sortiesId=${entry.id}`);
-  const existing = await api(`/calendars/${cal}/events?privateExtendedProperty=${prop}&maxResults=1`);
-  const found = existing.items?.[0];
+  let found;
+  if (known) found = known.get(entry.id);
+  else {
+    const prop = encodeURIComponent(`sortiesId=${entry.id}`);
+    found = (await api(`/calendars/${cal}/events?privateExtendedProperty=${prop}&maxResults=1`)).items?.[0];
+  }
   if (found) {
     if (found.start?.date !== entry.date) await moveEvent(found.id, entry.date);
     return found.id;
@@ -251,6 +265,13 @@ export async function addEvent(entry, item) {
     },
   });
   return ev.id;
+}
+
+// Événements déjà dans l'agenda pour les épisodes de la saison of (sortiesId -> événement), en une demande.
+export async function eventsOf(of) {
+  const prop = encodeURIComponent(`sortiesOf=${of}`);
+  const list = await allEvents(await calendarId(), `&privateExtendedProperty=${prop}`);
+  return new Map(list.map(e => [e.extendedProperties?.private?.sortiesId, e]));
 }
 
 export async function moveEvent(eventId, date) {

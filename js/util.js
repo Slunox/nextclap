@@ -39,3 +39,16 @@ export function save(key, value) {
 
 // Retire accents et ponctuation, pour une recherche tolérante.
 export const fold = s => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+// Applique fn à chaque élément, n à la fois (les appels à Google Agenda, en parallèle sans trop en lancer).
+// Après une erreur, plus rien n'est lancé ; on attend ceux en cours, puis l'erreur est renvoyée.
+export async function pool(items, n, fn) {
+  let next = 0, error = null;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (!error && next < items.length) {
+      const x = items[next++];
+      try { await fn(x); } catch (e) { error ??= e; }
+    }
+  }));
+  if (error) throw error;
+}
