@@ -5,8 +5,11 @@
 //  - calendar.app.created : créer cet agenda et gérer ses événements, sans accès au reste de l'agenda ;
 //  - calendar.calendarlist.readonly : voir la liste des agendas, pour retrouver « Sorties » depuis un autre
 //    appareil (la première autorisation ne le permet pas : chaque appareil en recréait un).
-// Le jeton d'accès vient de Google Identity Services, sans serveur. Il dure une heure et il est gardé sur
-// l'appareil pendant ce temps ; ensuite, la fenêtre Google s'ouvre et se referme seule au clic suivant.
+// Le jeton d'accès dure une heure ; il est gardé sur l'appareil pendant ce temps. Pour en avoir un nouveau :
+//  - avec le Worker (CONFIG.authServer, voir worker/ et GOOGLE.md) : l'appareil s'y connecte une fois, et le
+//    Worker lui redonne un jeton quand il le faut, sans fenêtre Google ;
+//  - sans lui, ou s'il ne répond pas : Google Identity Services, sans serveur. La fenêtre Google s'ouvre et se
+//    referme seule au clic suivant.
 //
 // Sans identifiant : le bouton ouvre Google Agenda avec l'événement prérempli, l'utilisateur l'enregistre.
 import { CONFIG } from './config.js';
@@ -22,12 +25,16 @@ const API = 'https://www.googleapis.com/calendar/v3';
 const K_CONSENT = 'sorties.googleConsent.v2'; // v2 : depuis l'ajout de la liste des agendas
 const K_TOKEN = 'sorties.googleToken';
 const K_EMAIL = 'sorties.googleEmail';
+const K_SESSION = 'sorties.googleSession'; // session de cet appareil auprès du Worker
+const K_LOGIN = 'sorties.googleLogin'; // connexion au Worker en cours, quand l'appli a dû être quittée
+const SERVER = (CONFIG.authServer || '').replace(/\/+$/, '');
 // Repère dans la description : retrouve l'agenda même si l'utilisateur l'a renommé.
 const MARK = 'Sorties ajoutées depuis l’appli Sorties';
 
 export const apiMode = () => !!CONFIG.googleClientId;
 
 let { token, exp: tokenExp } = load(K_TOKEN, { token: null, exp: 0 });
+let session = SERVER ? load(K_SESSION, null) : null;
 let gisReady = null;
 
 // Google Identity Services, chargé dès le démarrage : le clic qui ouvre la fenêtre Google doit
@@ -58,7 +65,9 @@ function announce() {
   setTimeout(() => onConnect?.(), 0);
 }
 
-export const isConnected = () => !!token && Date.now() < tokenExp - 60000;
+const tokenValid = () => !!token && Date.now() < tokenExp - 60000;
+// Connecté : un jeton valable, ou une session auprès du Worker qui en redonnera un sans clic.
+export const isConnected = () => tokenValid() || !!session;
 export const hasConsented = () => load(K_CONSENT, false);
 
 function forgetToken() {
@@ -67,9 +76,137 @@ function forgetToken() {
   save(K_TOKEN, { token: null, exp: 0 });
 }
 
-// Jeton d'accès, en demandant l'autorisation si besoin (à appeler depuis un clic).
-export async function connect() {
-  if (isConnected()) return token;
+function keepToken(t, expiresIn) {
+  token = t;
+  tokenExp = Date.now() + expiresIn * 1000;
+  save(K_TOKEN, { token, exp: tokenExp });
+  save(K_CONSENT, true);
+}
+
+// Jeton d'accès, en demandant l'autorisation si besoin (à appeler depuis un clic : la fenêtre Google doit
+// s'ouvrir tout de suite, sinon le navigateur la bloque).
+export function connect() {
+  if (tokenValid()) return Promise.resolve(token);
+  if (!SERVER) return gisConnect();
+  if (session) return renew();
+  return serverLogin();
+}
+
+// ---------- Worker ----------
+let renewing = null;
+function renew() {
+  renewing ||= (async () => {
+    let res;
+    try {
+      res = await fetch(`${SERVER}/token`, { method: 'POST', headers: { Authorization: `Bearer ${session}` } });
+    } catch {
+      res = null;
+    }
+    if (res?.ok) {
+      const r = await res.json();
+      keepToken(r.token, r.expiresIn);
+      announce();
+      return token;
+    }
+    if (res?.status === 401) {
+      // Accès retiré dans le compte Google (ou expiré) : il faut se reconnecter.
+      setSession(null);
+      if (quiet) throw needClick();
+      return serverLogin();
+    }
+    // Worker injoignable ou Google en panne : la connexion sans serveur, comme avant.
+    if (quiet) throw needClick();
+    return gisConnect();
+  })().finally(() => { renewing = null; });
+  return renewing;
+}
+
+function setSession(s) {
+  session = s;
+  save(K_SESSION, s);
+}
+
+function randomId() {
+  const b = crypto.getRandomValues(new Uint8Array(24));
+  return btoa(String.fromCharCode(...b)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+// Résultat d'une connexion au Worker : null tant qu'elle n'est pas finie.
+async function claim(n) {
+  const res = await fetch(`${SERVER}/claim`, { method: 'POST', headers: { Authorization: `Bearer ${n}` } });
+  if (res.status === 204) return null;
+  if (!res.ok) throw new Error('Connexion Google impossible');
+  return res.json();
+}
+
+function adopt(r) {
+  if (r.error) throw new Error(r.error);
+  setSession(r.session);
+  keepToken(r.token, r.expiresIn);
+  announce();
+  return token;
+}
+
+// Connexion au Worker : la page Google s'ouvre dans une fenêtre. Le résultat arrive par un message de la page de
+// fin, ou, quand elle ne peut pas écrire à l'appli (appli installée sur téléphone), en le redemandant au Worker.
+let login = null;
+function serverLogin() {
+  const n = randomId();
+  const q = new URLSearchParams({ n, r: location.origin + location.pathname });
+  const email = load(K_EMAIL, null);
+  if (email) q.set('h', email);
+  const popup = window.open(`${SERVER}/login?${q}`, 'sorties-google', 'popup,width=500,height=680');
+  if (!popup) {
+    // Fenêtre bloquée : on y va dans l'appli même, et on reprend au retour (voir resumeLogin).
+    save(K_LOGIN, { n, at: Date.now() });
+    q.set('ret', '1');
+    location.assign(`${SERVER}/login?${q}`);
+    return new Promise(() => {});
+  }
+  const previous = login;
+  const p = new Promise((resolve, reject) => {
+    let done = false;
+    const end = () => { done = true; window.removeEventListener('message', onMessage); if (login?.n === n) login = null; };
+    const finish = r => { if (done) return; end(); try { resolve(adopt(r)); } catch (e) { reject(e); } };
+    const onMessage = e => {
+      if (e.origin === new URL(SERVER).origin && e.data?.type === 'sorties-auth' && e.data.n === n) finish(e.data);
+    };
+    window.addEventListener('message', onMessage);
+    const started = Date.now();
+    (async () => {
+      while (!done) {
+        await new Promise(r => setTimeout(r, 1500));
+        if (done) return;
+        if (login?.n !== n) { end(); return; } // une autre connexion a pris le relais
+        if (Date.now() - started > 600000) { end(); reject(new Error('Connexion Google abandonnée')); return; }
+        try { const r = await claim(n); if (r) finish(r); } catch { /* on redemande */ }
+      }
+    })();
+    login = { n, resolve, reject };
+  });
+  // Une connexion précédente pas finie (fenêtre fermée, puis nouveau clic) : elle prend le résultat de celle-ci.
+  previous?.resolve(p);
+  return p;
+}
+
+// Au démarrage, après être revenu de la page Google (fenêtre bloquée) : récupère le résultat de la connexion.
+async function resumeLogin() {
+  const pending = load(K_LOGIN, null);
+  if (!pending) return;
+  save(K_LOGIN, null);
+  if (Date.now() - pending.at > 600000) return;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const r = await claim(pending.n);
+      if (r) { adopt(r); return; }
+    } catch { return; }
+    await new Promise(res => setTimeout(res, 1500));
+  }
+}
+if (SERVER) resumeLogin().catch(() => {});
+
+// ---------- Google Identity Services (sans serveur) ----------
+async function gisConnect() {
   await preload();
   return new Promise((resolve, reject) => {
     const client = google.accounts.oauth2.initTokenClient({
@@ -82,10 +219,7 @@ export async function connect() {
           reject(new Error('Il faut cocher les deux accès à l’agenda'));
           return;
         }
-        token = r.access_token;
-        tokenExp = Date.now() + r.expires_in * 1000;
-        save(K_TOKEN, { token, exp: tokenExp });
-        save(K_CONSENT, true);
+        keepToken(r.access_token, r.expires_in);
         resolve(token);
         announce();
       },
@@ -98,7 +232,11 @@ export async function connect() {
 }
 
 export function disconnect() {
-  if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {});
+  if (session) {
+    // Seulement cet appareil : les autres restent connectés.
+    fetch(`${SERVER}/logout`, { method: 'POST', headers: { Authorization: `Bearer ${session}` } }).catch(() => {});
+    setSession(null);
+  } else if (token && window.google?.accounts?.oauth2) google.accounts.oauth2.revoke(token, () => {});
   forgetToken();
   checkedCal = null;
   announced = false;
@@ -238,14 +376,16 @@ function entryOf(e) {
 // n'est pas dupliquée : elle est déplacée à cette date si besoin.
 // known : les événements déjà lus (voir eventsOf), pour ne pas redemander à Google pour chaque épisode ; une
 // sortie absente de known n'est pas dans l'agenda.
-export async function addEvent(entry, item, { known } = {}) {
+// skip(eventId) : événements à ne pas reprendre (retirés dans l'appli, en attente de suppression).
+export async function addEvent(entry, item, { known, skip = () => false } = {}) {
   const cal = encodeURIComponent(await calendarId());
   let found;
   if (known) found = known.get(entry.id);
   else {
     const prop = encodeURIComponent(`sortiesId=${entry.id}`);
-    found = (await api(`/calendars/${cal}/events?privateExtendedProperty=${prop}&maxResults=1`)).items?.[0];
+    found = (await api(`/calendars/${cal}/events?privateExtendedProperty=${prop}&maxResults=5`)).items?.find(e => !skip(e.id));
   }
+  if (found && skip(found.id)) found = null;
   if (found) {
     if (found.start?.date !== entry.date) await moveEvent(found.id, entry.date);
     return found.id;

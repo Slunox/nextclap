@@ -33,7 +33,7 @@ js/calendar.js           Google Agenda : connexion, agenda dédié, ajout et ret
 js/agenda.js             Calendrier de l'appli : sorties ajoutées et leur date, synchro avec Google
 js/calview.js            Vue « Mon calendrier » : mois, recherche, glisser-déposer, fenêtre d'ajout
 js/draw.js               Vue « Tirage » : filtres, tirage au sort, déjà vus
-js/config.js             Réglages : identifiant OAuth Google, nom de l'agenda
+js/config.js             Réglages : identifiant OAuth Google, adresse du Worker, nom de l'agenda
 js/util.js               Petites fonctions sans dépendance
 sw.js                    Service worker (mode hors ligne)
 data/releases.json       Les sorties (un an passé et un an à venir), régénérées chaque nuit
@@ -41,6 +41,7 @@ data/catalog.json        Le catalogue du tirage au sort, régénéré chaque nui
 scripts/build-data.mjs   Préparation des deux fichiers de données depuis TMDB
 scripts/serve.mjs        Serveur local pour essayer l'appli
 .github/workflows/data.yml  Mise à jour nocturne des sorties
+worker/                  Worker Cloudflare (facultatif) : garde la connexion Google, sans fenêtre toutes les heures
 GOOGLE.md                Mise en place de la connexion Google Agenda
 ```
 

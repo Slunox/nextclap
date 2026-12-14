@@ -391,7 +391,8 @@ async function syncAdded() {
   render(true);
   renderCalendar();
 }
-cal.whenConnected(syncAdded);
+// Connexion disponible (au chargement, ou au retour de la page Google) : le bouton du compte, puis la relecture.
+cal.whenConnected(() => { renderAccount(); syncAdded(); });
 
 // Envoie à Google Agenda les entrées qui n'y sont pas encore : ajoutées sans connexion, ou dont l'envoi a été
 // interrompu (appli fermée, réseau coupé). since : date depuis laquelle l'agenda vient d'être relu en entier
