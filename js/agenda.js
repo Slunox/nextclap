@@ -14,6 +14,21 @@ const K = 'sorties.agenda';
 const K_OLD = 'sorties.added'; // ancienne version : id de la sortie -> id de l'événement Google
 
 let entries = {};
+// Ce qui reste à faire dans Google Agenda, quand l'appli a déjà fait le changement chez elle (envoi en cours, ou
+// interrompu : appli fermée, réseau coupé) :
+//  - une entrée sans eventId : à créer ;
+//  - une entrée avec moved : à déplacer à sa date ;
+//  - deleted : événements à supprimer (l'entrée n'est déjà plus au calendrier).
+// La relecture de Google (mergeRemote) ne doit défaire aucun de ces changements.
+const K_DEL = 'sorties.agendaDeleted';
+let deleted = new Set(load(K_DEL, []));
+const persistDeleted = () => save(K_DEL, [...deleted]);
+export const toDelete = () => [...deleted];
+export const isDeleted = eventId => deleted.has(eventId);
+export function deleteLater(eventId) { if (eventId && !deleted.has(eventId)) { deleted.add(eventId); persistDeleted(); } }
+// Supprimé de Google (ou repris par un nouvel ajout de la même sortie) : plus rien à faire.
+export function deleteDone(eventId) { if (deleted.delete(eventId)) persistDeleted(); }
+export const hasPending = () => deleted.size > 0 || all().some(e => !e.eventId || e.moved);
 
 // À appeler une fois les sorties chargées (pour reprendre les ajouts de l'ancienne version).
 export function init(items) {
@@ -50,6 +65,13 @@ export const onDay = date => all().filter(e => e.date === date);
 
 export function put(entry) { entries = { ...entries, [entry.id]: entry }; persist(); }
 export function remove(id) { const { [id]: _, ...rest } = entries; entries = rest; persist(); }
+// Retire l'entrée tout de suite ; son événement Google sera supprimé derrière.
+export function removeLater(id) { deleteLater(entries[id]?.eventId); remove(id); }
+// Change la date tout de suite ; l'événement Google sera déplacé derrière (s'il existe déjà).
+export function moveLater(id, date) {
+  const e = entries[id];
+  if (e) put({ ...e, date, ...(e.eventId ? { moved: true } : {}) });
+}
 
 // Entrée pour une sortie de la liste, à la date voulue.
 export function fromItem(it, date) {
@@ -102,7 +124,12 @@ export function mergeRemote(remote, since, keep = () => false) {
   for (const [id, e] of Object.entries(entries)) {
     if (!e.eventId || e.date < since || keep(id)) out[id] = e;
   }
-  for (const [id, e] of Object.entries(remote)) out[id] = { ...entries[id], ...e };
+  for (const [id, e] of Object.entries(remote)) {
+    if (deleted.has(e.eventId)) continue; // retiré ici, pas encore supprimé de Google
+    const mine = entries[id];
+    // Déplacé ici, pas encore dans Google : la date de l'appli l'emporte.
+    out[id] = mine?.moved && mine.eventId === e.eventId ? { ...mine, ...e, date: mine.date, moved: true } : { ...mine, ...e };
+  }
   entries = out;
   persist();
 }

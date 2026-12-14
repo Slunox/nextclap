@@ -18,7 +18,6 @@ let filters = { ...DEFAULT_FILTERS, ...load(K_FILTERS, {}), q: '', when: 'upcomi
 let data = null;
 let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (tirage au sort)
 let open = null; // sortie dépliée
-let busy = new Set(); // sorties en cours d'ajout ou de retrait
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
 
@@ -97,7 +96,7 @@ function card(it) {
   const img = it.poster ? POSTER + it.poster : it.posterUrl;
   const entries = agenda.forItem(it.id);
   const entry = entries[0];
-  const state = busy.has(it.id) ? 'busy' : entry ? 'added' : '';
+  const state = entry ? 'added' : '';
   // Mise au calendrier à une autre date que sa sortie, ou épisode par épisode : on le rappelle.
   const elsewhere = entry?.ep ? `${entries.length > 1 ? `${entries.length} dates` : agenda.epRange(entry.ep)} dans ton calendrier`
     : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
@@ -115,7 +114,7 @@ function card(it) {
       </span>
     </button>
     <button class="add ${state}" data-add title="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}" aria-label="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}">
-      ${state === 'added' ? ICON_CHECK : state === 'busy' ? '<span class="spin"></span>' : ICON_ADD}
+      ${state === 'added' ? ICON_CHECK : ICON_ADD}
     </button>
     ${isOpen ? `<div class="more">
       ${it.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
@@ -212,120 +211,57 @@ function refreshAll(id) {
   if (view === 'cal') renderCalendar();
 }
 
-// x : une sortie de la liste, ou une sortie saisie à la main ({ id, title, kind, platform, manual: true }).
-async function addEntry(x, date) {
-  if (agenda.get(x.id)) return moveEntry(x.id, date);
-  if (busy.has(x.id)) return;
-  const item = x.manual ? null : x;
-  const entry = item ? agenda.fromItem(item, date) : { id: x.id, date, title: x.title, kind: x.kind, platform: x.platform };
-  busy.add(x.id);
-  refreshAll(x.id);
-  try {
-    if (useGoogle()) {
-      entry.eventId = await cal.addEvent(entry, item);
-      toast(`Ajouté à ton calendrier et à « ${CONFIG.calendarName} »`);
-    } else if (!cal.apiMode()) {
-      // Appli sans identifiant Google : Google Agenda s'ouvre avec l'événement prérempli.
-      window.open(cal.templateUrl(entry, item), '_blank', 'noopener');
-      toast('Ajouté à ton calendrier');
-    } else {
-      toast('Ajouté à ton calendrier. Connecte Google Agenda pour l’y mettre aussi.');
-    }
-    agenda.put(entry);
-  } catch (e) {
-    toast(e.message || 'Échec de l’ajout', true);
-  } finally {
-    busy.delete(x.id);
-    refreshAll(x.id);
-    renderAccount();
-  }
+// Google Agenda suit le calendrier de l'appli en arrière-plan : chaque changement (ajout, déplacement, retrait)
+// est fait tout de suite ici, puis envoyé à Google (flush). Ce qui n'a pas pu partir (appli fermée, réseau
+// coupé) part à la synchro suivante : agenda.js garde ce qui reste à faire.
+function changed(id) {
+  refreshAll(id);
+  flush();
 }
 
-// Appels à Google Agenda lancés en même temps pour une saison (au-delà, Google demande vite de ralentir).
-const PARALLEL = 4;
-
-// Saisons dont les épisodes partent vers Google Agenda en arrière-plan : déjà au calendrier de l'appli, mais
-// on ne peut ni les déplacer ni les retirer avant la fin de l'envoi.
-const sending = new Set();
-const locked = e => busy.has(e.id) || (e.of && (busy.has(e.of) || sending.has(e.of)));
+// x : une sortie de la liste, ou une sortie saisie à la main ({ id, title, kind, platform, manual: true }).
+function addEntry(x, date) {
+  if (agenda.get(x.id)) return moveEntry(x.id, date);
+  const item = x.manual ? null : x;
+  agenda.put(item ? agenda.fromItem(item, date) : { id: x.id, date, title: x.title, kind: x.kind, platform: x.platform });
+  if (useGoogle()) toast('Ajouté à ton calendrier');
+  else if (!cal.apiMode()) {
+    // Appli sans identifiant Google : Google Agenda s'ouvre avec l'événement prérempli.
+    window.open(cal.templateUrl(agenda.get(x.id), item), '_blank', 'noopener');
+    toast('Ajouté à ton calendrier');
+  } else toast('Ajouté à ton calendrier. Connecte Google Agenda pour l’y mettre aussi.');
+  changed(x.id);
+}
 
 // Épisodes d'une saison, chacun à sa date : list = [{ g : groupe d'épisodes (agenda.episodeGroups), date }].
-// Ceux déjà au calendrier sont laissés tels quels. Ils y sont mis tout de suite, puis envoyés à Google Agenda
-// derrière : si l'appli est fermée ou le réseau coupé avant la fin, ceux qui restent (sans eventId) partent
-// à la prochaine synchro (pushPending).
-async function addEpisodes(item, list) {
-  if (busy.has(item.id) || sending.has(item.id)) return;
+// Ceux déjà au calendrier sont laissés tels quels.
+function addEpisodes(item, list) {
   const todo = list.map(({ g, date }) => agenda.fromEpisodes(item, g, date)).filter(e => !agenda.get(e.id));
   if (!todo.length) return;
   for (const entry of todo) agenda.put(entry);
-  const n = todo.length > 1 ? `${todo.length} dates ajoutées` : 'Ajouté';
-  if (!useGoogle()) {
-    // Appli sans identifiant Google : un seul Google Agenda prérempli (les fenêtres suivantes seraient bloquées).
-    if (!cal.apiMode()) window.open(cal.templateUrl(todo[0], item), '_blank', 'noopener');
-    toast(`${n} à ton calendrier`);
-    refreshAll(item.id);
-    return;
-  }
-  toast(`${n} à ton calendrier, envoi à « ${CONFIG.calendarName} »…`);
-  sending.add(item.id);
-  refreshAll(item.id);
-  let done = 0;
-  try {
-    // Une seule demande pour savoir quels épisodes sont déjà dans Google Agenda, puis quelques-uns à la fois.
-    const known = await cal.eventsOf(item.id);
-    await pool(todo, PARALLEL, async entry => {
-      const eventId = await cal.addEvent(entry, item, { known });
-      if (agenda.get(entry.id)) agenda.put({ ...agenda.get(entry.id), eventId });
-      done++;
-    });
-    toast(`${n} à ton calendrier et à « ${CONFIG.calendarName} »`);
-  } catch (e) {
-    toast(`${done} sur ${todo.length} envoyées à « ${CONFIG.calendarName} » (${e.message || 'échec'}). Les autres partiront à la prochaine synchro.`, true);
-  } finally {
-    sending.delete(item.id);
-    refreshAll(item.id);
-    renderAccount();
-  }
+  // Appli sans identifiant Google : un seul Google Agenda prérempli (les fenêtres suivantes seraient bloquées).
+  if (!cal.apiMode()) window.open(cal.templateUrl(todo[0], item), '_blank', 'noopener');
+  toast(`${todo.length > 1 ? `${todo.length} dates ajoutées` : 'Ajouté'} à ton calendrier`);
+  changed(item.id);
 }
 
 // Décale de la même façon tous les épisodes de la saison of (entrée de départ : id, à mettre au date).
-async function moveSeason(id, date) {
+function moveSeason(id, date) {
   const e = agenda.get(id);
   if (!e?.of) return moveEntry(id, date);
   const delta = daysBetween(e.date, date);
-  if (!delta || busy.has(e.of)) return;
-  if (sending.has(e.of)) { toast(`Envoi à « ${CONFIG.calendarName} » en cours, réessaie dans un instant`, true); return; }
-  busy.add(e.of);
-  try {
-    await pool(agenda.forItem(e.of), PARALLEL, async x => {
-      const d = addDays(x.date, delta);
-      if (x.eventId && useGoogle()) await cal.moveEvent(x.eventId, d);
-      agenda.put({ ...x, date: d });
-    });
-    toast(`Saison décalée de ${Math.abs(delta)} jour${Math.abs(delta) > 1 ? 's' : ''} ${delta > 0 ? 'plus tard' : 'plus tôt'}`);
-  } catch (err) {
-    toast(err.message || 'Échec du déplacement', true);
-  } finally {
-    busy.delete(e.of);
-    refreshAll(e.of);
-  }
+  if (!delta) return;
+  for (const x of agenda.forItem(e.of)) agenda.moveLater(x.id, addDays(x.date, delta));
+  toast(`Saison décalée de ${Math.abs(delta)} jour${Math.abs(delta) > 1 ? 's' : ''} ${delta > 0 ? 'plus tard' : 'plus tôt'}`);
+  changed(e.of);
 }
 
-async function moveEntry(id, date) {
+function moveEntry(id, date) {
   const e = agenda.get(id);
-  if (!e || e.date === date || busy.has(id)) return;
-  if (sending.has(e.of)) { toast(`Envoi à « ${CONFIG.calendarName} » en cours, réessaie dans un instant`, true); return; }
-  busy.add(id);
-  try {
-    if (e.eventId && useGoogle()) await cal.moveEvent(e.eventId, date);
-    agenda.put({ ...e, date });
-    toast(`Déplacé au ${short(date)}`);
-  } catch (err) {
-    toast(err.message || 'Échec du déplacement', true);
-  } finally {
-    busy.delete(id);
-    refreshAll(id);
-  }
+  if (!e || e.date === date) return;
+  agenda.moveLater(id, date);
+  toast(`Déplacé au ${short(date)}`);
+  changed(id);
 }
 
 // Retire une entrée du calendrier ; season : avec tous les autres épisodes de sa saison.
@@ -335,33 +271,22 @@ function removeEntry(id, { season = false } = {}) {
   return removeEntries(season && e.of ? agenda.forItem(e.of) : [e], season && e.of ? e.of : id);
 }
 
-// Retire des entrées (une sortie, ou des épisodes) ; key : ce qui est marqué occupé pendant ce temps.
-async function removeEntries(list, key) {
-  if (!list.length || busy.has(key)) return;
-  if (list.some(x => sending.has(x.of))) { toast(`Envoi à « ${CONFIG.calendarName} » en cours, réessaie dans un instant`, true); return; }
+// Retire des entrées (une sortie, ou des épisodes) ; key : la sortie à redessiner.
+function removeEntries(list, key) {
+  if (!list.length) return;
   const google = list.some(e => e.eventId) && useGoogle();
   const e = list[0];
   const what = list.length > 1 ? `les ${list.length} dates de « ${e.title} »` : `« ${e.title}${e.ep ? ' ' + agenda.code(e) : ''} »`;
   if (!confirm(`Retirer ${what} de ton calendrier${google ? ' et de Google Agenda' : ''} ?`)) return;
-  busy.add(key);
-  refreshAll(key);
-  try {
-    await pool(list, PARALLEL, async x => {
-      if (x.eventId && google) {
-        // Déjà supprimé dans Google Agenda : rien à faire de ce côté.
-        try { await cal.removeEvent(x.eventId); } catch (err) { if (err.status !== 404) throw err; }
-      }
-      agenda.remove(x.id);
-    });
-    toast('Retiré de ton calendrier');
-  } catch (err) {
-    toast(err.message || 'Échec du retrait', true);
-  } finally {
-    busy.delete(key);
-    refreshAll(key);
-    renderAccount();
+  for (const x of list) {
+    if (google) agenda.removeLater(x.id); else agenda.remove(x.id);
   }
+  toast('Retiré de ton calendrier');
+  changed(key);
 }
+
+// Appels à Google Agenda lancés en même temps (au-delà, Google demande vite de ralentir).
+const PARALLEL = 4;
 
 // Bouton de la carte : ajoute à la date de sortie (une saison diffusée en plusieurs fois : la fenêtre qui
 // propose ses épisodes), ou retire (tous ses épisodes).
@@ -373,8 +298,8 @@ function onAdd(it) {
 }
 
 // Remet le calendrier d'accord avec Google Agenda : sorties ajoutées depuis un autre appareil, déplacées ou
-// supprimées directement dans Google Agenda. Une sortie en cours d'ajout ou de retrait garde son état.
-// Ce qui n'était que sur cet appareil est ensuite envoyé à Google.
+// supprimées directement dans Google Agenda. Les changements pas encore envoyés à Google gardent leur état
+// (voir agenda.mergeRemote), puis sont envoyés.
 let dataReady;
 async function syncAdded() {
   try {
@@ -385,8 +310,8 @@ async function syncAdded() {
       const it = byId.get(e.of || id);
       if (it) remote[id] = { ...agenda.fromItem(it, e.date), ...e };
     }
-    agenda.mergeRemote(remote, since, id => locked(agenda.get(id) || { id }));
-    await pushPending(since);
+    agenda.mergeRemote(remote, since);
+    await flush(since, { quiet: true });
   } catch { /* on garde ce que l'on sait */ }
   render(true);
   renderCalendar();
@@ -394,39 +319,83 @@ async function syncAdded() {
 // Connexion disponible (au chargement, ou au retour de la page Google) : le bouton du compte, puis la relecture.
 cal.whenConnected(() => { renderAccount(); syncAdded(); });
 
-// Envoie à Google Agenda les entrées qui n'y sont pas encore : ajoutées sans connexion, ou dont l'envoi a été
-// interrompu (appli fermée, réseau coupé). since : date depuis laquelle l'agenda vient d'être relu en entier
-// (ce qui n'y était pas n'a pas besoin d'y être cherché) ; sinon, une demande par saison pour les épisodes.
-// Un épisode créé dans Google juste avant la fermeture, sans que l'appli ait pu noter son eventId, y est
-// retrouvé : il n'est pas recréé.
+// Envoie à Google Agenda ce qui reste à faire (voir agenda.js) : suppressions, déplacements, créations,
+// quelques-uns à la fois. Un changement fait pendant l'envoi est pris au tour suivant.
+// since : date depuis laquelle l'agenda vient d'être relu en entier (ce qui n'y était pas n'a pas besoin d'y
+// être cherché) ; sinon, une demande par saison pour les épisodes à créer. Un événement créé dans Google juste
+// avant la fermeture, sans que l'appli ait pu noter son eventId, y est retrouvé : il n'est pas recréé.
+// quiet : relecture sans clic, sans message d'erreur (ce sera pour la fois suivante).
 let pushing = null;
-function pushPending(since) {
-  pushing ??= (async () => {
-    const byId = new Map((data?.items || []).map(it => [it.id, it]));
-    const todo = agenda.all().filter(e => !e.eventId && !locked(e));
-    const seasons = new Map();
-    const none = new Map();
-    const knownFor = e => {
-      if (since && e.date >= since) return none;
-      if (!e.of) return undefined; // une recherche pour cette sortie seule
-      if (!seasons.has(e.of)) seasons.set(e.of, cal.eventsOf(e.of));
-      return seasons.get(e.of);
-    };
+let again = false;
+function flush(since, { quiet = false } = {}) {
+  if (!useGoogle()) return Promise.resolve();
+  if (pushing) { again = true; return pushing; }
+  pushing = (async () => {
+    let redraw = false;
     try {
-      await pool(todo, PARALLEL, async e => {
-        const eventId = await cal.addEvent(e, byId.get(e.of || e.id), { known: await knownFor(e) });
-        if (agenda.get(e.id)) agenda.put({ ...agenda.get(e.id), eventId });
-      });
+      do {
+        again = false;
+        redraw = (await pushOnce(since)) || redraw;
+        since = undefined;
+      } while (again);
+    } catch (e) {
+      if (!quiet && !e.needClick) toast(`${e.message || 'Google Agenda injoignable'}. Ce sera envoyé à la prochaine synchro.`, true);
     } finally {
       pushing = null;
     }
+    if (redraw) { render(true); renderCalendar(); }
+    renderAccount();
   })();
   return pushing;
 }
+
+// Un tour d'envoi ; renvoie true si une entrée a disparu (supprimée dans Google entre-temps).
+async function pushOnce(since) {
+  const byId = new Map((data?.items || []).map(it => [it.id, it]));
+  const seasons = new Map();
+  const none = new Map();
+  const knownFor = e => {
+    if (since && e.date >= since) return none;
+    if (!e.of) return undefined; // une recherche pour cette sortie seule
+    if (!seasons.has(e.of)) seasons.set(e.of, cal.eventsOf(e.of));
+    return seasons.get(e.of);
+  };
+  let gone = false;
+  const tasks = [
+    ...agenda.toDelete().map(eventId => async () => {
+      // Déjà supprimé dans Google Agenda : rien à faire de ce côté.
+      try { await cal.removeEvent(eventId); } catch (err) { if (err.status !== 404) throw err; }
+      agenda.deleteDone(eventId);
+    }),
+    ...agenda.all().filter(e => e.eventId && e.moved).map(e => async () => {
+      try { await cal.moveEvent(e.eventId, e.date); } catch (err) {
+        if (err.status !== 404) throw err;
+        agenda.remove(e.id); // supprimé dans Google Agenda entre-temps
+        gone = true;
+        return;
+      }
+      const cur = agenda.get(e.id);
+      // Redéplacé pendant l'envoi : il repartira au tour suivant.
+      if (cur?.eventId === e.eventId && cur.date === e.date) { const { moved, ...rest } = cur; agenda.put(rest); }
+    }),
+    ...agenda.all().filter(e => !e.eventId).map(e => async () => {
+      const eventId = await cal.addEvent(e, byId.get(e.of || e.id), { known: await knownFor(e), skip: agenda.isDeleted });
+      const cur = agenda.get(e.id);
+      if (!cur) { agenda.deleteLater(eventId); again = true; return; } // retiré pendant l'envoi
+      if (cur.eventId) { if (cur.eventId !== eventId) { agenda.deleteLater(eventId); again = true; } return; }
+      // Déplacé pendant l'envoi : l'événement suivra au tour suivant.
+      const moved = cur.date !== e.date;
+      agenda.put({ ...cur, eventId, ...(moved ? { moved: true } : {}) });
+      if (moved) again = true;
+    }),
+  ];
+  await pool(tasks, PARALLEL, t => t());
+  return gone;
+}
 // Réseau revenu, ou retour sur l'appli : on termine les envois interrompus (sans ouvrir la fenêtre Google).
 function retryPending() {
-  if (!useGoogle() || !cal.isConnected() || !agenda.all().some(e => !e.eventId)) return;
-  pushPending().catch(() => {}).finally(() => { render(true); renderCalendar(); });
+  if (!useGoogle() || !cal.isConnected() || !agenda.hasPending()) return;
+  flush(undefined, { quiet: true });
 }
 addEventListener('online', retryPending);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') retryPending(); });
