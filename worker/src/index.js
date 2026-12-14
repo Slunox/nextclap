@@ -42,7 +42,7 @@ export default {
       if (request.method === 'POST' && url.pathname === '/claim') return await claim(request, env);
       if (request.method === 'POST' && url.pathname === '/token') return await token(request, env);
       if (request.method === 'POST' && url.pathname === '/logout') return await logout(request, env);
-      if (url.pathname === '/') return new Response('Sorties : connexion à Google Agenda.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      if (url.pathname === '/') return new Response('NextClap : connexion à Google Agenda.', { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       return new Response('Introuvable', { status: 404 });
     } catch (e) {
       console.error(e);
@@ -165,10 +165,10 @@ function page(st, result) {
   const msg = JSON.stringify(st ? { type: 'sorties-auth', n: st.n, ...result } : null).replace(/</g, '\\u003c');
   const text = result.error ? escapeHtml(result.error) : 'Google Agenda est connecté. Tu peux revenir à l’appli.';
   const html = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sorties</title>
+<title>NextClap</title>
 <body style="margin:0;font:16px/1.5 system-ui,sans-serif;background:#101218;color:#EEF0F5;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px;box-sizing:border-box">
 <div><p style="font-size:40px;margin:0">🍿</p><p>${text}</p>
-${st ? `<p><a href="${escapeHtml(st.r)}" style="color:#F5B83D">Revenir à Sorties</a></p>` : ''}</div>
+${st ? `<p><a href="${escapeHtml(st.r)}" style="color:#F5B83D">Revenir à NextClap</a></p>` : ''}</div>
 <script>
 const m = ${msg}, o = ${JSON.stringify(origin)}, back = ${st?.ret ? JSON.stringify(st.r) : 'null'};
 try { if (m && window.opener) { window.opener.postMessage(m, o); window.close(); } } catch (e) {}

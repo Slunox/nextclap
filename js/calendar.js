@@ -3,7 +3,7 @@
 // Avec un identifiant OAuth (CONFIG.googleClientId) : l'utilisateur autorise l'appli une fois, et elle range
 // les sorties dans un agenda à part (CONFIG.calendarName) qu'elle crée chez lui. Autorisations demandées :
 //  - calendar.app.created : créer cet agenda et gérer ses événements, sans accès au reste de l'agenda ;
-//  - calendar.calendarlist.readonly : voir la liste des agendas, pour retrouver « Sorties » depuis un autre
+//  - calendar.calendarlist.readonly : voir la liste des agendas, pour retrouver « NextClap » depuis un autre
 //    appareil (la première autorisation ne le permet pas : chaque appareil en recréait un).
 // Le jeton d'accès dure une heure ; il est gardé sur l'appareil pendant ce temps. Pour en avoir un nouveau :
 //  - avec le Worker (CONFIG.authServer, voir worker/ et GOOGLE.md) : l'appareil s'y connecte une fois, et le
@@ -29,7 +29,10 @@ const K_SESSION = 'sorties.googleSession'; // session de cet appareil auprès du
 const K_LOGIN = 'sorties.googleLogin'; // connexion au Worker en cours, quand l'appli a dû être quittée
 const SERVER = (CONFIG.authServer || '').replace(/\/+$/, '');
 // Repère dans la description : retrouve l'agenda même si l'utilisateur l'a renommé.
-const MARK = 'Sorties ajoutées depuis l’appli Sorties';
+const MARK = 'Sorties ajoutées depuis l’appli NextClap';
+// Avant NextClap, l'appli s'appelait « Sorties » : son agenda est retrouvé, puis renommé.
+const OLD_NAMES = ['Sorties 🎬'];
+const OLD_MARK = 'Sorties ajoutées depuis l’appli Sorties';
 
 export const apiMode = () => !!CONFIG.googleClientId;
 
@@ -299,14 +302,24 @@ async function findOrCreateCalendar() {
   } while (page);
   const primary = items.find(c => c.primary);
   if (primary) save(K_EMAIL, primary.id); // l'adresse du compte, pour se reconnecter sans rien demander
-  const mine = items.filter(c => c.summary === CONFIG.calendarName || (c.description || '').includes(MARK));
-  if (mine.length === 1) return mine[0].id;
-  if (mine.length > 1) return mergeCalendars(mine.map(c => c.id));
+  const mine = items.filter(c => c.summary === CONFIG.calendarName || OLD_NAMES.includes(c.summary)
+    || (c.description || '').includes(MARK) || (c.description || '').includes(OLD_MARK));
+  if (mine.length) {
+    const id = mine.length === 1 ? mine[0].id : await mergeCalendars(mine.map(c => c.id));
+    const cal = mine.find(c => c.id === id);
+    // Agenda de l'ancienne version : prend le nouveau nom (sauf si l'utilisateur l'a renommé lui-même).
+    if (OLD_NAMES.includes(cal.summary) || (cal.description || '').includes(OLD_MARK)) {
+      const summary = OLD_NAMES.includes(cal.summary) ? CONFIG.calendarName : cal.summary;
+      const description = (cal.description || '').includes(OLD_MARK) ? cal.description.replace(OLD_MARK, MARK) : MARK;
+      await api(`/calendars/${encodeURIComponent(id)}`, { method: 'PATCH', body: { summary, description } }).catch(() => {});
+    }
+    return id;
+  }
   const cal = await api('/calendars', { method: 'POST', body: { summary: CONFIG.calendarName, description: MARK, timeZone: 'Europe/Paris' } });
   return cal.id;
 }
 
-// Plusieurs agendas « Sorties » (créés par les versions précédentes, un par appareil) : on garde celui qui a
+// Plusieurs agendas de l'appli (créés par les versions précédentes, un par appareil) : on garde celui qui a
 // le plus de sorties, on y recopie celles qui n'existent que dans les autres, puis on supprime les autres.
 // Rien n'est supprimé si une copie échoue.
 async function mergeCalendars(ids) {
@@ -339,7 +352,7 @@ function eventTitle(entry) {
 }
 // item : la sortie complète quand elle vient de la liste (absente pour une sortie saisie à la main).
 function eventDetails(item, entry) {
-  if (!item) return 'Ajouté depuis l’appli Sorties';
+  if (!item) return 'Ajouté depuis l’appli NextClap';
   const label = [item.label, entry && epLabel(entry)].filter(Boolean).join(' · ');
   return [label + (item.genres?.length ? ' · ' + item.genres.join(', ') : ''), item.overview, item.url].filter(Boolean).join('\n\n');
 }
@@ -400,7 +413,7 @@ export async function addEvent(entry, item, { known, skip = () => false } = {}) 
       transparency: 'transparent', // ne marque pas la journée comme occupée
       reminders: { useDefault: false, overrides: [] }, // aucune notification
       colorId: platInfo(entry.platform).gcal,
-      ...(item?.url ? { source: { title: 'Sorties', url: item.url } } : {}),
+      ...(item?.url ? { source: { title: 'NextClap', url: item.url } } : {}),
       extendedProperties: { private: entryProps(entry) },
     },
   });

@@ -1,5 +1,5 @@
 # Worker qui garde la connexion à Google Agenda (voir GOOGLE.md, « Rester connecté »).
-name = "sorties"
+name = "nextclap"
 main = "src/index.js"
 compatibility_date = "2026-12-01"
 
@@ -12,6 +12,6 @@ ALLOWED_ORIGINS = "https://slunox.github.io,http://localhost:8080"
 # Stockage des sessions : « npx wrangler kv namespace create SESSIONS », puis coller l'id affiché ici.
 [[kv_namespaces]]
 binding = "SESSIONS"
-id = "A_REMPLACER"
+id = "f4cea2b649cf4cb0a363f623d73cd5fa"
 
 # Le secret du client OAuth n'est jamais écrit ici : npx wrangler secret put GOOGLE_CLIENT_SECRET

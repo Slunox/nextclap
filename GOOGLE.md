@@ -1,10 +1,10 @@
 # Connexion à Google Agenda
 
 Sans réglage, le bouton « Ajouter » ouvre Google Agenda avec l'événement prérempli : l'utilisateur choisit
-l'agenda et enregistre. Pour que l'appli range elle-même les sorties dans un agenda « Sorties 🎬 » créé chez
+l'agenda et enregistre. Pour que l'appli range elle-même les sorties dans un agenda « NextClap 🎬 » créé chez
 chaque utilisateur, il faut un identifiant OAuth Google (gratuit) :
 
-1. **Projet** : sur https://console.cloud.google.com, créer un projet (par exemple « Sorties »).
+1. **Projet** : sur https://console.cloud.google.com, créer un projet (par exemple « NextClap »).
 2. **API** : « API et services » > « Bibliothèque » > *Google Calendar API* > Activer.
 3. **Écran de consentement** (« Google Auth Platform ») :
    - Type d'utilisateurs : *Externe*.
@@ -14,7 +14,7 @@ chaque utilisateur, il faut un identifiant OAuth Google (gratuit) :
        (« créer des agendas secondaires et gérer leurs événements ») : l'appli ne lit et ne modifie que
        les agendas qu'elle a créés, jamais les événements du reste de l'agenda de l'utilisateur ;
      - `https://www.googleapis.com/auth/calendar.calendarlist.readonly`
-       (« voir la liste des agendas ») : pour retrouver l'agenda « Sorties » depuis un autre appareil.
+       (« voir la liste des agendas ») : pour retrouver l’agenda « NextClap » depuis un autre appareil.
    - *Audience* : tant que l'appli est « En test », ajouter les adresses Gmail des testeurs (100 au maximum).
 4. **Identifiant** : « Clients » > Créer un client > *Application Web*.
    - *Origines JavaScript autorisées* : `http://localhost:8080` et l'adresse de l'appli en ligne
@@ -54,9 +54,9 @@ Mise en place (une fois, gratuit) :
    puis `npx wrangler secret put GOOGLE_CLIENT_SECRET` et le coller quand c'est demandé. Il ne doit jamais
    aller dans le dépôt.
 5. **Publication** : `npx wrangler deploy`, qui affiche l'adresse du Worker
-   (`https://sorties.<compte>.workers.dev`).
+   (`https://nextclap.<compte>.workers.dev`).
 6. **Console Google**, même client : *URI de redirection autorisés* > ajouter
-   `https://sorties.<compte>.workers.dev/callback`.
+   `https://nextclap.<compte>.workers.dev/callback`.
 7. **Appli Google publiée** (*Audience* > « Publier l'application ») : sinon Google retire l'accès au bout
    de 7 jours, et il faut se reconnecter chaque semaine.
 8. Mettre l'adresse du Worker dans `js/config.js`, champ `authServer`.
