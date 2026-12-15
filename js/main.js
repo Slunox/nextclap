@@ -385,6 +385,8 @@ const section = (groups, cards, cls = '') => groups.map(g => {
 // Annonce (ou ré-annonce) la hauteur de chaque journée : au premier morceau rien n'était encore dessiné,
 // donc rien n'était mesurable ; et un changement de largeur change le nombre de colonnes.
 function sizeSections() {
+  grid ||= measureGrid();
+  if (!grid) return; // rien de mesurable (fil masqué, ou pas encore dessiné) : surtout pas une mesure par journée
   for (const s of scroller.querySelectorAll('section')) {
     const h = dayHeight(dayCount.get(s.dataset.day));
     if (h) s.style.setProperty('--h', h);
@@ -424,8 +426,6 @@ function measureGrid() {
   const rows = Math.ceil(s.querySelectorAll('.card').length / cols);
   return { card: card.offsetHeight, cols, gap, head: total - (rows * card.offsetHeight + (rows - 1) * gap) };
 }
-// La largeur change : le nombre de colonnes aussi, donc les hauteurs annoncées.
-addEventListener('resize', () => { grid = null; sizeSections(); });
 
 // Tête de fil : la réserve d'espace du passé, ou le mot de fin quand on a tout remonté.
 function renderEarlier() {
@@ -798,7 +798,17 @@ function moveTabPill(still = false) {
   nav.style.setProperty('--x', b.offsetLeft + 'px');
   nav.style.setProperty('--w', b.offsetWidth + 'px');
 }
-addEventListener('resize', () => moveTabPill(true));
+// Sur téléphone, resize part en rafale dès que la barre d'adresse se replie : la hauteur change, pas la
+// largeur. Or ni la place de la pastille d'onglet ni le nombre de colonnes n'en dépendent. Mesurer à chaque
+// fois faisait sautiller la barre du bas pendant les gestes, et pouvait relancer une mesure par journée.
+let lastWidth = innerWidth;
+addEventListener('resize', () => {
+  if (innerWidth === lastWidth) return;
+  lastWidth = innerWidth;
+  moveTabPill(true);
+  grid = null;
+  if (view === 'list') sizeSections(); else listDirty = true; // largeur changée ailleurs : on refait au retour
+});
 moveTabPill(true);
 
 // Un nombre qui change rebondit.
