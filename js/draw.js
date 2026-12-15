@@ -24,7 +24,6 @@ let history = []; // titres tirés pendant cette visite, le plus récent d'abord
 export function initDraw(c) {
   ctx = c;
   $('#draw').addEventListener('click', onClick);
-  $('#drawGood').addEventListener('change', e => setFilters({ good: e.target.checked }));
 }
 
 // Appelé à chaque ouverture de l'onglet : le catalogue n'est chargé qu'à la première.
@@ -38,13 +37,16 @@ export function showDraw() {
     .finally(() => { loading = null; render(); });
 }
 
-function pool() {
+// over : remplace un filtre le temps d'un calcul (les nombres par genre se comptent sans le filtre genres,
+// sinon chaque pastille afficherait le total de sa propre sélection).
+function pool(over) {
+  const f = over ? { ...filters, ...over } : filters;
   return catalog.filter(it =>
-    (filters.type === 'all' || it.kind === filters.type) &&
-    (!filters.decades.length || filters.decades.includes(decadeOf(it.year))) &&
-    (!filters.genres.length || it.genres.some(g => filters.genres.includes(g))) &&
-    (!filters.platforms.length || it.platforms.some(p => filters.platforms.includes(p))) &&
-    (!filters.good || it.vote >= 7));
+    (f.type === 'all' || it.kind === f.type) &&
+    (!f.decades.length || f.decades.includes(decadeOf(it.year))) &&
+    (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
+    (!f.platforms.length || it.platforms.some(p => f.platforms.includes(p))) &&
+    (!f.good || it.vote >= 7));
 }
 
 function render(animate) {
@@ -52,13 +54,21 @@ function render(animate) {
   setSeg($('#drawType'), [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'dtype');
   $('#drawYears').innerHTML = DECADES
     .map(([v, l]) => `<button class="chip" data-decade="${v}" aria-pressed="${filters.decades.includes(v)}">${l}</button>`).join('');
-  const genres = [...new Set(catalog.flatMap(it => it.genres))].sort((a, b) => a.localeCompare(b, 'fr'));
-  $('#drawGenres').innerHTML = genres
-    .map(g => `<button class="chip" data-dgenre="${esc(g)}" aria-pressed="${filters.genres.includes(g)}">${esc(g)}</button>`).join('');
+  renderGenres();
   $('#drawPlats').innerHTML = PLATFORMS.filter(p => catalog.some(it => it.platforms.includes(p.key)))
     .map(p => `<button class="chip" data-dplat="${p.key}" aria-pressed="${filters.platforms.includes(p.key)}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
-  $('#drawGood').checked = filters.good;
+  // Combien chaque groupe restreint, et par où l'annuler.
+  for (const [id, key] of [['#drawYearN', 'decades'], ['#drawGenreN', 'genres'], ['#drawPlatN', 'platforms']]) {
+    $(id).textContent = filters[key].length || '';
+    $(`[data-dclear="${key}"]`).hidden = !filters[key].length;
+  }
+  $('#drawGood').setAttribute('aria-checked', String(filters.good));
+  // Ce filtre écarte moins qu'on ne l'imagine : on dit combien il laisse.
+  const good = pool({ good: true }).length;
+  $('#drawGoodN').textContent = `7/10 et plus · ${good} titre${good > 1 ? 's' : ''}`;
   const all = pool();
+  for (const c of $('#draw').querySelectorAll('.ffoot .count')) c.textContent = `${all.length} titre${all.length > 1 ? 's' : ''}`;
+  $('#drawReset').disabled = JSON.stringify(filters) === JSON.stringify(DEFAULT);
   const left = all.filter(it => !seen.has(it.id)).length;
   const seenHere = all.length - left;
   $('#drawCount').innerHTML = `${left} titre${left > 1 ? 's' : ''} à tirer` +
@@ -71,6 +81,26 @@ function render(animate) {
   renderSummary();
   renderPick(animate);
   renderHistory();
+}
+
+// Genres : les plus fournis d'abord, avec leur nombre ; les autres sur demande. Vingt pastilles tenaient
+// six rangées en plein milieu du panneau, par ordre alphabétique — Documentaire (26 titres) à la même
+// place que Drame (1 087). Comptés sans le filtre genres, pour dire ce que chacun ajouterait.
+const GENRES_SHOWN = 8;
+let genresOpen = false;
+function renderGenres() {
+  const counts = new Map();
+  for (const it of pool({ genres: [] })) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
+  for (const g of filters.genres) if (!counts.has(g)) counts.set(g, 0);
+  const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
+  // Un genre choisi reste visible même s'il sort des premiers : sinon il disparaîtrait en se cochant.
+  const list = genresOpen ? all : all.filter(([g], i) => i < GENRES_SHOWN || filters.genres.includes(g));
+  $('#drawGenres').innerHTML = list.map(([g, n]) =>
+    `<button class="chip" data-dgenre="${esc(g)}" aria-pressed="${filters.genres.includes(g)}">${esc(g)}<small>${n}</small></button>`).join('');
+  const more = $('#drawMoreGenres');
+  more.hidden = all.length <= GENRES_SHOWN;
+  more.setAttribute('aria-expanded', String(genresOpen));
+  more.textContent = genresOpen ? 'Moins de genres' : `Voir les ${all.length} genres`;
 }
 
 // Téléphone : le bouton des filtres et ce qui est choisi, en une ligne.
@@ -157,6 +187,10 @@ function onClick(e) {
   else if (d.decade !== undefined) setFilters({ decades: toggle(filters.decades, +d.decade) });
   else if (d.dgenre) setFilters({ genres: toggle(filters.genres, d.dgenre) });
   else if (d.dplat) setFilters({ platforms: toggle(filters.platforms, d.dplat) });
+  else if (d.dclear) setFilters({ [d.dclear]: [] });
+  else if (t.id === 'drawGood') setFilters({ good: !filters.good });
+  else if (t.id === 'drawMoreGenres') { genresOpen = !genresOpen; renderGenres(); }
+  else if (t.id === 'drawReset') setFilters({ ...DEFAULT });
   else if (t.id === 'drawBtn' || d.dagain !== undefined) draw();
   else if (d.dback) { pick = history.find(x => x.id === d.dback) || pick; render(true); }
   else if (d.dseen !== undefined) {

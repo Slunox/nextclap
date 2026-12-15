@@ -140,10 +140,28 @@
     <aside class="side fsheet drawf" aria-label="Filtres du tirage">
       <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
       <div class="fgroup"><span class="flabel">Type</span><div id="drawType" class="seg pill" role="group" aria-label="Type"></div></div>
-      <div class="fgroup"><span class="flabel">Années</span><div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div></div>
-      <div class="fgroup"><span class="flabel">Genres</span><div id="drawGenres" class="chips" role="group" aria-label="Genres"></div></div>
-      <div class="fgroup"><span class="flabel">Plateformes</span><div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div></div>
-      <label class="checkcard"><span>Seulement les bien notés <small>7/10 et plus</small></span><input id="drawGood" type="checkbox"></label>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Années <b id="drawYearN"></b></span><button class="link" data-dclear="decades" hidden>Effacer</button></div>
+        <div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div>
+      </div>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Genres <b id="drawGenreN"></b></span><button class="link" data-dclear="genres" hidden>Effacer</button></div>
+        <div id="drawGenres" class="chips" role="group" aria-label="Genres"></div>
+        <button id="drawMoreGenres" class="more-g" aria-expanded="false"></button>
+      </div>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Plateformes <b id="drawPlatN"></b></span><button class="link" data-dclear="platforms" hidden>Effacer</button></div>
+        <div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div>
+      </div>
+      <button id="drawGood" class="switchcard" role="switch" aria-checked="false">
+        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.7l5.4-.8z"/></svg></span>
+        <span class="lbl"><strong>Seulement les bien notés</strong><small id="drawGoodN">7/10 et plus</small></span>
+        <span class="sw" aria-hidden="true"></span>
+      </button>
+      <div class="ffoot">
+        <button id="drawReset" class="link">Tout réinitialiser</button>
+        <span class="count"></span>
+      </div>
       <button class="btn primary sdone" data-closefilters>Voir le tirage</button>
     </aside>
     <div class="content">
