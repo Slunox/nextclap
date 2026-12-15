@@ -83,7 +83,16 @@
       <!-- La liste est son propre espace de défilement : c'est ce qui laisse de la place au-dessus
            d'aujourd'hui pour remonter dans le passé, sans emporter l'en-tête ni les filtres.
            « À la une » est dessiné dedans, à la charnière entre le passé et aujourd'hui. -->
-      <main id="list"><p class="empty">Chargement des sorties…</p></main>
+      <!-- #stream est réécrit à chaque rendu ; le pied de page vit dans le cadre qui défile, sinon il serait
+           hors d'atteinte maintenant que la page elle-même ne défile plus. -->
+      <main id="list">
+        <div id="stream"><p class="empty">Chargement des sorties…</p></div>
+        <footer>
+          <p id="updated"></p>
+          <p>Données <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. Cette appli utilise l’API TMDB sans être approuvée ni certifiée par TMDB.</p>
+          <p><a href="privacy.html">Confidentialité</a></p>
+        </footer>
+      </main>
       <!-- Le fil est infini des deux côtés : de quoi rentrer sans remonter le temps à la main. -->
       <button id="today" class="backtoday" hidden><span class="ar" aria-hidden="true">↑</span>Aujourd’hui</button>
     </div>
@@ -190,12 +199,6 @@
       </div>
     </form>
   </dialog>
-
-  <footer>
-    <p id="updated"></p>
-    <p>Données <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. Cette appli utilise l’API TMDB sans être approuvée ni certifiée par TMDB.</p>
-    <p><a href="privacy.html">Confidentialité</a></p>
-  </footer>
 
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/main.js"></script>

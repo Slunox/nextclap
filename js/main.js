@@ -227,7 +227,8 @@ let keepDelta = null; // position à rétablir, relative à « À la une », au 
 let listDay = ''; // jour du dernier rendu : passé minuit, « Aujourd'hui » n'est plus au même endroit
 let listDirty = false; // un redessin a été demandé pendant que le fil était masqué
 let dayCount = new Map();
-const scroller = $('#list');
+const scroller = $('#list');  // le cadre qui défile
+const stream = $('#stream');  // son contenu, réécrit à chaque rendu ; le pied de page vit à côté, donc survit
 // Les deux sens se chargent avant d'arriver au bord : on dessine à 1200 px d'avance, de quoi tenir un geste rapide.
 const seen = { root: scroller, rootMargin: '1200px 0px' };
 const moreObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, seen);
@@ -253,10 +254,11 @@ function render(keep = false) {
   earlierObserver.disconnect();
   shown = shownPast = gap = 0;
   // Nouvelle liste (filtre changé) : les cartes arrivent les unes après les autres.
-  const list = scroller;
-  list.classList.toggle('anim', !keep);
+  // scroller = le cadre qui défile (#list) ; stream = ce qu'on réécrit, le pied de page vivant à côté.
+  const list = stream;
+  scroller.classList.toggle('anim', !keep);
   clearTimeout(render.timer);
-  if (!keep) render.timer = setTimeout(() => list.classList.remove('anim'), 1200);
+  if (!keep) render.timer = setTimeout(() => scroller.classList.remove('anim'), 1200);
   if (!items.length) {
     pending = earlier = [];
     list.innerHTML = `<p class="empty">${filters.onlyAdded ? 'Aucune sortie ajoutée à l’agenda.' : 'Aucune sortie ne correspond à ces filtres.'}</p>`;
@@ -289,7 +291,7 @@ function render(keep = false) {
   // Le fil s'ouvre sur aujourd'hui, c'est-à-dire au ras de « À la une ». Mesuré sur l'élément lui-même
   // plutôt que sur la réserve : s'il n'y a pas un écran de contenu en dessous, le navigateur rabote la
   // position, et viser la réserve laisserait du vide en haut.
-  list.scrollTop = (hero?.offsetTop ?? 0) + delta;
+  scroller.scrollTop = (hero?.offsetTop ?? 0) + delta;
   const n = soon.length;
   for (const c of $$('.ffoot .count')) setCount(c, `${n} sortie${n > 1 ? 's' : ''} à venir`);
   // Le bouton du panneau (téléphone) dit combien de sorties il va montrer.
@@ -303,7 +305,7 @@ function render(keep = false) {
 }
 
 function more(n = PAGE) {
-  const list = $('#list');
+  const list = stream; // et non #list : le mot de fin doit rester dans le fil, avant le pied de page
   const sentinel = list.querySelector('.sentinel');
   if (!sentinel) return;
   const chunk = pending.slice(0, n);

@@ -160,19 +160,28 @@ h1, h2, h3 { font-family: var(--display); }
 }
 
 /* ---------- Mise en page commune : filtres à gauche, contenu à droite ---------- */
-.layout, #cal, footer, .stale { max-width: 1272px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
+/* Le pied de page n'est plus là-dedans : il est maintenant dans le fil, qui porte déjà ces marges. */
+.layout, #cal, .stale { max-width: 1272px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
 .layout { padding-top: 28px; padding-bottom: 24px; }
 .content { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 
-/* ---------- Sorties : la liste défile dans son propre cadre ----------
-   Pour remonter le temps il faut de la place au-dessus d'aujourd'hui. Si c'était la page qui défilait,
-   cette place pousserait l'en-tête, la recherche et les filtres hors de l'écran dès l'ouverture. Le cadre
-   garde donc tout ça en place et ne fait défiler que le fil. La hauteur s'arrête juste au-dessus de la
-   barre d'onglets ; le reste de la page (le pied) suit en dessous, atteignable en poursuivant le geste. */
-#sorties { height: calc(100dvh - var(--head) - var(--nav) - env(safe-area-inset-top)); }
+/* ---------- Les trois vues tiennent l'écran et défilent chez elles ----------
+   Deux raisons. D'abord les Sorties : pour remonter le temps il faut de la place au-dessus d'aujourd'hui, et
+   si c'était la page qui défilait, cette place pousserait l'en-tête et les filtres hors de l'écran dès
+   l'ouverture. Ensuite, partout : Chrome sur Android replie sa barre d'outils dès que la page défile, ce qui
+   déplace la barre d'onglets ancrée en bas. Une page qui ne défile jamais, et la barre ne bouge plus. */
+/* vh d'abord : sans repli, un navigateur qui ignore dvh laisserait les vues en hauteur automatique sous un
+   body en overflow: hidden, et tout ce qui dépasse l'écran deviendrait inatteignable. */
+body { height: 100vh; height: 100dvh; overflow: hidden; }
+.layout, #cal {
+  height: calc(100vh - var(--head) - var(--nav) - env(safe-area-inset-top));
+  height: calc(100dvh - var(--head) - var(--nav) - env(safe-area-inset-top));
+}
+#cal { overflow-y: auto; overscroll-behavior: contain; }
 /* height plutôt que flex : .layout est une grille sur grand écran et un bloc ailleurs, et un sélecteur
    d'identifiant l'emporterait sur .layout aux deux tailles si on y touchait au display. */
-#sorties .content { height: 100%; min-height: 0; }
+.layout .content { height: 100%; min-height: 0; }
+#draw .content { overflow-y: auto; overscroll-behavior: contain; }
 #list { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding-bottom: 24px; }
 /* La réserve : la place qu'occupera le passé pas encore dessiné. Elle rend exactement ce que chaque
    morceau prend, donc la hauteur totale ne bouge pas et rien ne se décale — sur tous les navigateurs. */
@@ -203,19 +212,16 @@ h1, h2, h3 { font-family: var(--display); }
 .side > *, .calside > * { flex-shrink: 0; }
 .calside > .nextlist { flex-shrink: 1; }
 @media (min-width: 1000px) {
-  /* .layout sert aux Sorties et au Tirage : seules les Sorties sont un cadre de hauteur fixe. */
-  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: start; }
+  /* Les deux vues en .layout sont des cadres de hauteur fixe : la colonne les remplit et défile chez elle,
+     plus besoin de la coller. */
+  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: stretch; }
   .side {
-    position: sticky; top: calc(var(--head) + 20px);
-    max-height: calc(100vh - var(--head) - 40px); overflow: auto; overscroll-behavior: contain;
+    height: 100%; overflow: auto; overscroll-behavior: contain;
     /* Fine barre de défilement, sa place toujours gardée (scrollbar-gutter) : quand elle apparaît ou disparaît
        (les genres changent), la colonne garde sa largeur. */
     scrollbar-gutter: stable;
     padding: 0 6px 8px 0; margin-right: -14px;
   }
-  /* Sorties seulement : la colonne tient toute la hauteur du cadre, inutile de la coller. */
-  #sorties.layout { align-items: stretch; }
-  #sorties .side { position: static; height: 100%; max-height: none; }
   .mtools, .mrow, .shandle, .sdone { display: none !important; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -458,7 +464,7 @@ h2.dtitle {
 .more .now { color: var(--fg); font-weight: 600; }
 .links { font-size: 13px; }
 
-footer { color: var(--fg2); font-size: 12px; padding-bottom: 24px; border-top: 1px solid var(--line); }
+footer { color: var(--fg2); font-size: 12px; margin-top: 32px; padding: 0 0 24px; border-top: 1px solid var(--line); }
 footer p { margin: 10px 0 0; }
 
 #toast {
@@ -861,7 +867,8 @@ button.ep:hover { background: var(--bg3); }
   .pick .facts { font-size: 13px; gap: 8px; }
   .pick .ov { font-size: 14px; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
   .drawgo { flex-wrap: nowrap; }
-  .drawgo { position: sticky; bottom: calc(var(--nav) + 12px); z-index: 5; }
+  /* Le cadre s'arrête déjà au-dessus de la barre d'onglets : l'écart ne se compte plus depuis le bas de l'écran. */
+  .drawgo { position: sticky; bottom: 12px; z-index: 5; }
   .drawgo .go { flex: 1; justify-content: center; }
   .drawgo .btn { height: 50px; box-shadow: 0 8px 20px rgba(0, 0, 0, .35); }
 }
