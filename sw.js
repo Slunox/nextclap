@@ -1,9 +1,12 @@
 // Réseau d'abord : avec du réseau, toujours la dernière version (et les dernières sorties) ;
 // sans réseau, l'appli s'ouvre avec la copie gardée en mémoire.
-// À modifier seulement pour ajouter un fichier à FILES (indispensable au mode hors ligne).
+// À modifier pour ajouter un fichier à FILES (indispensable au mode hors ligne), et à chaque fois que la page
+// et le script cessent d'être compatibles séparément : le réseau d'abord passe par le cache du navigateur,
+// qui peut servir l'ancien js/main.js avec le nouvel index.html. Changer CACHE réinstalle le worker, qui
+// retélécharge tout avec cache: 'reload' — c'est le seul moyen de les rafraîchir ensemble.
 // Nouvelle icône : changer le ?v= des icônes ici, dans index.html et le manifeste (Chrome ne met à jour
 // l'icône d'une appli installée que si son adresse change).
-const CACHE = 'sorties-4';
+const CACHE = 'sorties-5';
 // Affiches à part : gardées d'une version à l'autre de l'appli, limitées aux plus récentes.
 const IMG_CACHE = 'sorties-img';
 const IMG_MAX = 400;

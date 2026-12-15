@@ -16,7 +16,10 @@ const short = iso => SHORT.format(new Date(iso + 'T12:00:00'));
 const DEFAULT_FILTERS = { type: 'all', platforms: [], genres: [], q: '', onlyAdded: false };
 // Les réglages d'anciennes versions (la période et « Quand », retirés) sont écartés : une clé en trop fausserait
 // la comparaison avec les valeurs par défaut, et « Tout réinitialiser » resterait actif pour toujours.
-const saved = Object.fromEntries(Object.entries(load(K_FILTERS, {})).filter(([k]) => k in DEFAULT_FILTERS));
+// Object.entries(null) lève : ce code s'exécute au chargement du module, une erreur ici laisserait la page
+// figée sur « Chargement des sorties… ». Un stockage abîmé ne doit pas pouvoir emporter l'appli entière.
+const stored = load(K_FILTERS, {});
+const saved = Object.fromEntries(Object.entries(stored && typeof stored === 'object' ? stored : {}).filter(([k]) => k in DEFAULT_FILTERS));
 let filters = { ...DEFAULT_FILTERS, ...saved, q: '' };
 let data = null;
 let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (tirage au sort)
