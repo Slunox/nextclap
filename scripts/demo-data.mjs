@@ -54,3 +54,21 @@ export async function demoData(total = 6000) {
 
   return { generated: new Date().toISOString(), from: days[0].date, to: days[days.length - 1].date, demo: true, items };
 }
+
+// Un calendrier déjà rempli, pour essayer « Mon calendrier » sans rien ajouter à la main. Même forme que les
+// entrées de js/agenda.js (voir fromItem) : la clé est l'id de la sortie, la date est celle de sa sortie.
+// Les sorties sont prises régulièrement dans le fil, donc des deux côtés d'aujourd'hui.
+export function demoAgenda(items, n = 120) {
+  const entries = {};
+  const step = Math.max(1, Math.floor(items.length / n));
+  for (let i = 0; i < items.length && Object.keys(entries).length < n; i += step) {
+    const it = items[i];
+    entries[it.id] = {
+      id: it.id, date: it.date, title: it.title, kind: it.kind, platform: it.platform,
+      ...(it.network ? { network: it.network } : {}),
+      ...(it.poster ? { poster: it.poster } : {}),
+      ...(it.season && it.season < 1900 ? { season: it.season } : {}),
+    };
+  }
+  return entries;
+}
