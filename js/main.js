@@ -789,7 +789,6 @@ function setView(v) {
   else if (v === 'draw') showDraw();
   else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
   else scroller.scrollTop = ($('#hero')?.offsetTop ?? 0) + (keepDelta ?? 0);
-  window.scrollTo(0, 0);
 }
 
 // Menu : la pastille (ou le trait, sur téléphone) se place sous l'onglet choisi.

@@ -182,7 +182,7 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
    d'identifiant l'emporterait sur .layout aux deux tailles si on y touchait au display. */
 .layout .content { height: 100%; min-height: 0; }
 #draw .content { overflow-y: auto; overscroll-behavior: contain; }
-#list { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding-bottom: 24px; }
+#list { flex: 1; min-height: 0; overflow-y: auto; position: relative; }
 /* La réserve : la place qu'occupera le passé pas encore dessiné. Elle rend exactement ce que chaque
    morceau prend, donc la hauteur totale ne bouge pas et rien ne se décale — sur tous les navigateurs. */
 .earlier { display: block; }
@@ -456,7 +456,6 @@ h2.dtitle {
 .add:hover { border-color: var(--accent); color: var(--accent); }
 .add.added { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
 .add.added svg { animation: pop .35s ease; }
-.spin { width: 18px; height: 18px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
 
 .more { grid-column: 1 / -1; padding: 0 16px 14px; font-size: 14px; color: var(--fg2); animation: fade .25s ease; }
 .more p { margin: 6px 0 0; max-width: 760px; }

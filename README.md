@@ -40,7 +40,7 @@ data/releases.json       Les sorties (un an passé et un an à venir), régéné
 data/catalog.json        Le catalogue du tirage au sort, régénéré chaque nuit
 scripts/build-data.mjs   Préparation des deux fichiers de données depuis TMDB
 scripts/serve.mjs        Serveur local pour essayer l'appli (--demo : sorties factices en nombre)
-scripts/demo-data.mjs    Sorties factices pour éprouver le défilement, sans rien écrire sur le disque
+scripts/demo-data.mjs    Sorties factices et calendrier pré-rempli pour les essais, sans rien écrire sur le disque
 .github/workflows/data.yml  Mise à jour nocturne des sorties
 worker/                  Worker Cloudflare (facultatif) : garde la connexion Google, sans fenêtre toutes les heures
 GOOGLE.md                Mise en place de la connexion Google Agenda
