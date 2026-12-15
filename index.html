@@ -44,8 +44,6 @@
         <span class="sw" aria-hidden="true"></span>
       </button>
       <div class="fgroup f-type"><span class="flabel">Type</span><div class="seg pill" data-seg="type" role="group" aria-label="Type"></div></div>
-      <div class="fgroup"><span class="flabel">Quand</span><div id="when" class="seg pill" role="group" aria-label="Sorties à venir ou déjà sorties"></div></div>
-      <div class="fgroup"><span class="flabel">Période</span><div id="days" class="seg pill" role="group" aria-label="Période"></div></div>
       <div class="fgroup">
         <div class="fhead"><span class="flabel">Plateformes <b id="platN"></b></span><button class="link" data-clear="platforms" hidden>Effacer</button></div>
         <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
@@ -64,22 +62,30 @@
     </aside>
 
     <div class="content">
-      <div class="mtools">
-        <div class="mrow">
-          <label class="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-            <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
-          </label>
-          <button id="openFilters" class="iconbtn" aria-label="Filtres">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
-            <b id="filterN" hidden></b>
-          </button>
-        </div>
-        <div class="seg pill" data-seg="type" role="group" aria-label="Type"></div>
-        <div class="chips scroll" data-chips="platforms" role="group" aria-label="Plateformes"></div>
+      <!-- Enfant direct de .content : une barre collante ne tient que dans les limites de son parent,
+           et .mtools ne fait que la hauteur des filtres. -->
+      <div class="mrow">
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
+        </label>
+        <button id="openFilters" class="iconbtn" aria-label="Filtres">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+          <b id="filterN" hidden></b>
+        </button>
       </div>
-      <div id="hero"></div>
+      <!-- Type et plateformes sur une seule ligne qui défile : une rangée de moins au-dessus du fil. -->
+      <div class="mtools scroll">
+        <div class="seg pill" data-seg="type" role="group" aria-label="Type"></div>
+        <span class="msep" aria-hidden="true"></span>
+        <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
+      </div>
+      <!-- La liste est son propre espace de défilement : c'est ce qui laisse de la place au-dessus
+           d'aujourd'hui pour remonter dans le passé, sans emporter l'en-tête ni les filtres.
+           « À la une » est dessiné dedans, à la charnière entre le passé et aujourd'hui. -->
       <main id="list"><p class="empty">Chargement des sorties…</p></main>
+      <!-- Le fil est infini des deux côtés : de quoi rentrer sans remonter le temps à la main. -->
+      <button id="today" class="backtoday" hidden><span class="ar" aria-hidden="true">↑</span>Aujourd’hui</button>
     </div>
   </section>
 

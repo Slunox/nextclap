@@ -13,9 +13,11 @@ const K_FILTERS = 'sorties.filters';
 const SHORT = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 const short = iso => SHORT.format(new Date(iso + 'T12:00:00'));
 
-// when : 'upcoming' (à venir) ou 'past' (déjà sortis). Non mémorisé : l'appli s'ouvre toujours sur « À venir ».
-const DEFAULT_FILTERS = { type: 'all', when: 'upcoming', days: 30, platforms: [], genres: [], q: '', onlyAdded: false };
-let filters = { ...DEFAULT_FILTERS, ...load(K_FILTERS, {}), q: '', when: 'upcoming' };
+const DEFAULT_FILTERS = { type: 'all', platforms: [], genres: [], q: '', onlyAdded: false };
+// Les réglages d'anciennes versions (la période et « Quand », retirés) sont écartés : une clé en trop fausserait
+// la comparaison avec les valeurs par défaut, et « Tout réinitialiser » resterait actif pour toujours.
+const saved = Object.fromEntries(Object.entries(load(K_FILTERS, {})).filter(([k]) => k in DEFAULT_FILTERS));
+let filters = { ...DEFAULT_FILTERS, ...saved, q: '' };
 let data = null;
 let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (tirage au sort)
 let open = null; // sortie dépliée
@@ -47,23 +49,24 @@ const K_FRONLY = 'sorties.frOnly';
 let frOnly = load(K_FRONLY, false);
 const shownItems = () => (data?.items || []).filter(it => !frOnly || !it.notFr);
 
+// Un seul fil, du plus ancien au plus récent (l'ordre du fichier) : ni période ni « Quand » à choisir.
+// La liste s'ouvre sur aujourd'hui, descend vers l'avenir au défilement et remonte vers le passé sur demande.
 function visibleItems(over) {
   const f = over ? { ...filters, ...over } : filters;
-  const t = today();
-  const past = f.when === 'past';
-  const from = past ? addDays(t, -f.days) : t;
-  const to = past ? addDays(t, -1) : addDays(t, f.days);
   const q = fold(f.q.trim());
-  const list = shownItems().filter(it =>
-    it.date >= from && it.date <= to &&
+  return shownItems().filter(it =>
     (f.type === 'all' || it.kind === f.type) &&
     (!f.platforms.length || f.platforms.includes(it.platform)) &&
     (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
     (!f.onlyAdded || agenda.has(it.id)) &&
     (!q || fold(it.title).includes(q) || fold(it.original).includes(q))
   );
-  // Déjà sortis : du plus récent au plus ancien (les plus connus d'abord dans chaque journée, comme à venir).
-  return past ? list.sort((a, b) => b.date.localeCompare(a.date) || b.popularity - a.popularity) : list;
+}
+
+// Coupe le fil à aujourd'hui : [déjà sorties, à venir].
+function splitToday(list) {
+  const i = list.findIndex(it => it.date >= today());
+  return i < 0 ? [list, []] : [list.slice(0, i), list.slice(i)];
 }
 
 // ---------- Filtres ----------
@@ -78,8 +81,6 @@ const addedCount = () => new Set(agenda.all().map(e => e.of || e.id)).size;
 
 function renderFilters() {
   for (const el of $$('[data-seg=type]')) setSeg(el, [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'type');
-  setSeg($('#when'), [['upcoming', 'À venir'], ['past', 'Déjà sortis']], filters.when, 'when');
-  setSeg($('#days'), [[7, '7 jours'], [30, '1 mois'], [90, '3 mois'], [365, '1 an']], filters.days, 'days');
   // Plateformes : créées une fois, puis seulement mises à jour (les couleurs passent en douceur).
   for (const el of $$('[data-chips=platforms]')) {
     if (!el.children.length) el.innerHTML = FILTER_PLATFORMS
@@ -93,17 +94,18 @@ function renderFilters() {
   const n = addedCount();
   $('#addedCount').textContent = n ? `${n} sortie${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Rien d’ajouté pour l’instant';
   $('#reset').disabled = JSON.stringify({ ...filters, q: '' }) === JSON.stringify(DEFAULT_FILTERS);
-  // Téléphone : nombre de filtres réglés dans le panneau (le type et les plateformes restent visibles).
-  const hidden = filters.genres.length + (filters.onlyAdded ? 1 : 0) + (filters.when !== 'upcoming' ? 1 : 0) + (filters.days !== DEFAULT_FILTERS.days ? 1 : 0);
+  // Téléphone : nombre de filtres réglés, pour savoir sans ouvrir le panneau que la liste est restreinte.
+  const hidden = filters.platforms.length + filters.genres.length + (filters.onlyAdded ? 1 : 0);
   $('#filterN').hidden = !hidden;
   $('#filterN').textContent = hidden;
   $('#openFilters').setAttribute('aria-label', hidden ? `Filtres, ${hidden} réglé${hidden > 1 ? 's' : ''}` : 'Filtres');
 }
 
 // Genres : les plus fréquents parmi les sorties des autres filtres, avec leur nombre ; les autres sur demande.
+// Comptés sur les sorties à venir seulement : c'est ce que la liste montre en s'ouvrant.
 function renderGenres() {
   const counts = new Map();
-  for (const it of visibleItems({ genres: [] })) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
+  for (const it of splitToday(visibleItems({ genres: [] }))[1]) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
   for (const g of filters.genres) if (!counts.has(g)) counts.set(g, 0);
   const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
   const list = genresOpen ? all : all.filter(([g], i) => i < GENRES_SHOWN || filters.genres.includes(g));
@@ -130,7 +132,7 @@ function renderGenres() {
 
 function setFilters(patch) {
   filters = { ...filters, ...patch };
-  save(K_FILTERS, { ...filters, q: '', when: undefined });
+  save(K_FILTERS, { ...filters, q: '' });
   renderFilters();
   render();
 }
@@ -176,10 +178,11 @@ const runtime = it => it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it
 // ---------- À la une : la sortie la plus attendue des 7 prochains jours (parmi les filtres) ----------
 const LONG = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
 function renderHero(items, still = false) {
-  const el = $('#hero');
+  const el = $('#hero'); // absent quand la liste est vide (le fil n'est alors pas dessiné)
+  if (!el) { heroId = null; return; }
   const t = today();
-  const it = filters.when !== 'upcoming' || filters.q.trim() ? null
-    : items.filter(x => x.date <= addDays(t, 7) && (x.poster || x.posterUrl)).sort((a, b) => b.popularity - a.popularity)[0];
+  const it = filters.q.trim() ? null
+    : items.filter(x => x.date >= t && x.date <= addDays(t, 7) && (x.poster || x.posterUrl)).sort((a, b) => b.popularity - a.popularity)[0];
   if (!it) { heroId = null; el.innerHTML = ''; return; }
   still ||= heroId === it.id;
   heroId = it.id;
@@ -212,37 +215,82 @@ const ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y=
 // La liste s'affiche par morceaux : PAGE sorties d'abord, les suivantes quand on approche du bas.
 // Sur « 1 an », dessiner les 2 000 cartes d'un coup faisait ramer un téléphone.
 const PAGE = 40;
-let pending = []; // sorties pas encore affichées
+let pending = []; // à venir, pas encore affichées (vers le bas)
+let earlier = []; // déjà sorties, pas encore affichées (vers le haut)
 let shown = 0;
+let shownPast = 0;
+let gap = 0; // hauteur réservée au-dessus pour le passé pas encore dessiné
+let keepDelta = null; // position à rétablir, relative à « À la une », au retour d'un autre onglet
+let listDay = ''; // jour du dernier rendu : passé minuit, « Aujourd'hui » n'est plus au même endroit
+let listDirty = false; // un redessin a été demandé pendant que le fil était masqué
 let dayCount = new Map();
-const moreObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, { rootMargin: '1200px 0px' });
+const scroller = $('#list');
+// Les deux sens se chargent avant d'arriver au bord : on dessine à 1200 px d'avance, de quoi tenir un geste rapide.
+const seen = { root: scroller, rootMargin: '1200px 0px' };
+const moreObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) more(); }, seen);
+const earlierObserver = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) showEarlier(); }, seen);
 
 // keep : redessine sans revenir aux PAGE premières (synchro Google, ajout…), pour ne pas faire sauter la page.
 function render(keep = false) {
   if (!data) return;
+  // Hors de la vue Sorties, le cadre est masqué : offsetHeight vaut zéro partout. Redessiner là donnerait
+  // des hauteurs de journée nulles et une réserve vide, qu'on retrouverait en revenant. On note qu'il faudra
+  // redessiner et on le fait au retour, quand les mesures ont de nouveau un sens.
+  if (view !== 'list') { listDirty = true; return; }
+  listDirty = false;
   const items = visibleItems();
+  const [past, soon] = splitToday(items);
   const want = keep ? Math.max(PAGE, shown) : PAGE;
+  const wantPast = keep ? shownPast : 0;
+  // Position gardée sous forme d'écart à « À la une », stable d'un rendu à l'autre même si la réserve change.
+  const delta = keep ? keepDelta ?? scroller.scrollTop - ($('#hero')?.offsetTop ?? 0) : 0;
+  keepDelta = null;
+  listDay = today();
   moreObserver.disconnect();
-  shown = 0;
-  renderHero(items, keep);
+  earlierObserver.disconnect();
+  shown = shownPast = gap = 0;
   // Nouvelle liste (filtre changé) : les cartes arrivent les unes après les autres.
-  const list = $('#list');
+  const list = scroller;
   list.classList.toggle('anim', !keep);
   clearTimeout(render.timer);
   if (!keep) render.timer = setTimeout(() => list.classList.remove('anim'), 1200);
   if (!items.length) {
-    pending = [];
-    $('#list').innerHTML = `<p class="empty">${filters.onlyAdded ? 'Aucune sortie ajoutée à l’agenda pour cette période.' : 'Aucune sortie ne correspond à ces filtres.'}</p>`;
+    pending = earlier = [];
+    list.innerHTML = `<p class="empty">${filters.onlyAdded ? 'Aucune sortie ajoutée à l’agenda.' : 'Aucune sortie ne correspond à ces filtres.'}</p>`;
   } else {
     dayCount = new Map();
     for (const it of items) dayCount.set(it.date, (dayCount.get(it.date) || 0) + 1);
-    pending = items;
-    $('#list').innerHTML = '<div class="sentinel"></div>';
+    pending = soon;
+    earlier = past;
+    // Plus rien à venir avec ces filtres : on ouvre sur les dernières déjà sorties plutôt que sur une liste vide.
+    if (!pending.length) { pending = earlier.slice(-PAGE); earlier = earlier.slice(0, -PAGE); }
+    list.innerHTML = '<div class="earlier"></div><div id="hero"></div><div class="sentinel"></div>';
     more(want);
+    if (wantPast) showEarlier(wantPast);
+    // Un filtre serré (une seule plateforme) peut ne laisser que quelques sorties à venir. Il n'y a alors pas
+    // de quoi amener aujourd'hui en haut de l'écran, et c'est la réserve qui resterait visible, en blanc. On
+    // remonte donc déjà un peu le passé : le fil remplit l'écran et s'ouvre sur du contenu des deux côtés.
+    for (let i = 0; i < 20 && earlier.length && !pending.length && list.scrollHeight < list.clientHeight * 1.5; i++) showEarlier();
+    // La réserve, estimée sur la hauteur réelle de ce qui vient d'être dessiné. Elle n'a pas besoin d'être
+    // juste au pixel : chaque chargement lui reprend exactement ce qu'il occupe, c'est ça qui évite le saut.
+    let px = 0;
+    for (const s of list.querySelectorAll('section')) px += s.offsetHeight;
+    gap = shown + shownPast ? Math.round(earlier.length * px / (shown + shownPast)) : 0;
+    sizeSections(); // le premier morceau a été dessiné avant toute mesure possible
+    renderEarlier();
   }
-  for (const c of $$('.ffoot .count')) setCount(c, `${items.length} sortie${items.length > 1 ? 's' : ''}`);
+  renderHero(soon, keep);
+  heroObserver.disconnect();
+  const hero = $('#hero');
+  if (hero) heroObserver.observe(hero); else $('#today').hidden = true;
+  // Le fil s'ouvre sur aujourd'hui, c'est-à-dire au ras de « À la une ». Mesuré sur l'élément lui-même
+  // plutôt que sur la réserve : s'il n'y a pas un écran de contenu en dessous, le navigateur rabote la
+  // position, et viser la réserve laisserait du vide en haut.
+  list.scrollTop = (hero?.offsetTop ?? 0) + delta;
+  const n = soon.length;
+  for (const c of $$('.ffoot .count')) setCount(c, `${n} sortie${n > 1 ? 's' : ''} à venir`);
   // Le bouton du panneau (téléphone) dit combien de sorties il va montrer.
-  $('#filters .sdone').textContent = items.length > 1 ? `Voir les ${items.length} sorties` : items.length ? 'Voir la sortie' : 'Aucune sortie';
+  $('#filters .sdone').textContent = n > 1 ? `Voir les ${n} sorties à venir` : n ? 'Voir la sortie à venir' : 'Voir les sorties';
   const when = new Date(data.generated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   $('#updated').textContent = `Mis à jour le ${when}`;
   // La mise à jour de la nuit a échoué plusieurs fois : on le dit plutôt que de montrer une liste périmée sans prévenir.
@@ -268,11 +316,166 @@ function more(n = PAGE) {
   let k = 0;
   const cards = list => list.map(it => card(it, k++)).join('');
   if (groups.length && last?.dataset.day === groups[0].date) last.querySelector('.cards').insertAdjacentHTML('beforeend', cards(groups.shift().items));
-  sentinel.insertAdjacentHTML('beforebegin', groups.map(g =>
-    `<section data-day="${g.date}"><h2 class="dtitle">${esc(dayTitle(g.date))} <small>${dayCount.get(g.date)}</small></h2><div class="cards">${cards(g.items)}</div></section>`).join(''));
+  sentinel.insertAdjacentHTML('beforebegin', section(groups, cards));
   // Observé à nouveau : si le bas est encore proche (grand écran), l'observateur rappelle tout de suite more().
   moreObserver.unobserve(sentinel);
-  if (pending.length) moreObserver.observe(sentinel); else sentinel.remove();
+  if (pending.length) moreObserver.observe(sentinel);
+  else {
+    sentinel.remove();
+    // Le défilement s'arrête : on dit pourquoi, sinon on croirait que le chargement a lâché.
+    if (shown >= PAGE) list.insertAdjacentHTML('beforeend', `<p class="endlist">${esc(endNote(false))}</p>`);
+  }
+}
+
+// Remonte le temps d'un morceau, pendant qu'on défile vers le haut. Le contenu s'insère sous la réserve,
+// qui rend du même coup la place qu'il prend : la hauteur totale du fil ne bouge pas, donc rien ne se décale,
+// y compris dans Safari qui ne sait pas rattraper ça tout seul.
+function showEarlier(n = PAGE) {
+  const anchor = $('#list .earlier');
+  if (!anchor || !earlier.length) return;
+  const was = scroller.scrollHeight;
+  // Repère sous tout le passé et jamais modifié ici : ce qui lui arrive est exactement ce que l'œil verrait.
+  const mark = $('#hero');
+  const markTop = mark?.getBoundingClientRect().top;
+  const chunk = earlier.slice(-n);
+  earlier = earlier.slice(0, -n);
+  shownPast += chunk.length;
+  const groups = [];
+  for (const it of chunk) {
+    const g = groups[groups.length - 1];
+    if (g && g.date === it.date) g.items.push(it); else groups.push({ date: it.date, items: [it] });
+  }
+  let k = 0;
+  const cards = list => list.map(it => card(it, k++)).join('');
+  // La journée la plus récente du morceau continue peut-être la première journée déjà affichée.
+  const first = anchor.nextElementSibling;
+  const tail = groups.length && first?.dataset.day === groups[groups.length - 1].date ? groups.pop() : null;
+  // Le HTML est produit de haut en bas pour que la cascade (--d) parte du plus ancien, dans le sens de lecture.
+  const above = section(groups, cards, ' class="in"');
+  const merged = tail ? cards(tail.items) : '';
+  anchor.insertAdjacentHTML('afterend', above);
+  if (tail) {
+    const box = first.querySelector('.cards');
+    const had = box.children.length;
+    box.insertAdjacentHTML('afterbegin', merged);
+    for (let i = 0; i < box.children.length - had; i++) box.children[i].classList.add('in');
+  }
+  gap = Math.max(0, gap - (scroller.scrollHeight - was));
+  renderEarlier();
+  // La réserve absorbe presque tout, mais pas les arrondis, les marges fusionnées, ni le cas où elle est
+  // épuisée. On corrige ici du décalage réellement observé sur le repère — en général zéro ou un pixel ou
+  // deux, donc rien qui vienne contrarier le geste en cours. Tout ceci dans la même tâche que l'insertion :
+  // rien n'est affiché entre les deux, l'œil ne voit aucun mouvement.
+  if (mark) scroller.scrollTop += mark.getBoundingClientRect().top - markTop;
+  // Les cartes demandées montent en cascade, comme à l'ouverture d'un filtre, puis la classe est retirée
+  // pour que le prochain morceau reparte de zéro.
+  clearTimeout(showEarlier.timer);
+  showEarlier.timer = setTimeout(() => { for (const el of $$('#list .in')) el.classList.remove('in'); }, 1200);
+}
+
+const section = (groups, cards, cls = '') => groups.map(g => {
+  // Pas de --h vide : contain-intrinsic-size deviendrait invalide et la journée s'effondrerait à zéro.
+  const h = dayHeight(dayCount.get(g.date));
+  return `<section${cls} data-day="${g.date}"${h ? ` style="--h:${h}"` : ''}><h2 class="dtitle">${esc(dayTitle(g.date))} <small>${dayCount.get(g.date)}</small></h2><div class="cards">${cards(g.items)}</div></section>`;
+}).join('');
+
+// Annonce (ou ré-annonce) la hauteur de chaque journée : au premier morceau rien n'était encore dessiné,
+// donc rien n'était mesurable ; et un changement de largeur change le nombre de colonnes.
+function sizeSections() {
+  for (const s of scroller.querySelectorAll('section')) {
+    const h = dayHeight(dayCount.get(s.dataset.day));
+    if (h) s.style.setProperty('--h', h);
+  }
+}
+
+// Hauteur d'une journée de n sorties, annoncée au navigateur pour qu'il puisse sauter son dessin tant
+// qu'elle est hors écran. Déduite de la grille réelle : les cartes ont toutes la même hauteur, donc le
+// compte est juste. Tant que rien n'est dessiné (tout premier morceau), on laisse la valeur de repli.
+let grid = null;
+function dayHeight(n) {
+  grid ||= measureGrid();
+  if (!grid) return '';
+  const rows = Math.ceil(n / grid.cols);
+  return `${grid.head + rows * grid.card + (rows - 1) * grid.gap}px`;
+}
+
+// Tout est déduit d'une journée réellement dessinée, y compris ce qui entoure les cartes (titre, marges, et
+// ce que le confinement fait de leur fusion) : une soustraction plutôt qu'une hypothèse sur la mise en page.
+function measureGrid() {
+  const s = scroller.querySelector('section');
+  const card = s?.querySelector('.card');
+  const box = s?.querySelector('.cards');
+  // offsetHeight nul : rien n'est dessiné, ou le cadre est masqué. On ne retient surtout pas ces mesures.
+  if (!card || !box || !card.offsetHeight) return null;
+  const cs = getComputedStyle(box);
+  const cols = cs.gridTemplateColumns.split(' ').length;
+  const gap = parseFloat(cs.rowGap) || 12;
+  // La sonde est peut-être une journée dont le dessin est sauté. La rendre ne suffit pas : tant qu'un gabarit
+  // est disponible, offsetHeight renvoie ce gabarit — c'est-à-dire la valeur qu'on cherche justement à
+  // établir. On le retire donc aussi, sans quoi la mesure se contenterait de se confirmer elle-même.
+  const keep = [s.style.contentVisibility, s.style.containIntrinsicSize];
+  s.style.contentVisibility = 'visible';
+  s.style.containIntrinsicSize = 'none';
+  const total = s.offsetHeight;
+  [s.style.contentVisibility, s.style.containIntrinsicSize] = keep;
+  const rows = Math.ceil(s.querySelectorAll('.card').length / cols);
+  return { card: card.offsetHeight, cols, gap, head: total - (rows * card.offsetHeight + (rows - 1) * gap) };
+}
+// La largeur change : le nombre de colonnes aussi, donc les hauteurs annoncées.
+addEventListener('resize', () => { grid = null; sizeSections(); });
+
+// Tête de fil : la réserve d'espace du passé, ou le mot de fin quand on a tout remonté.
+function renderEarlier() {
+  const el = $('#list .earlier');
+  if (!el) return;
+  const n = earlier.length;
+  el.style.height = n ? `${gap}px` : '';
+  // Le repère n'est visible que si le geste a devancé le chargement ; sinon le contenu est déjà là.
+  el.innerHTML = n ? '<span class="hint"></span>' : shownPast ? `<p class="endlist">${esc(endNote(true))}</p>` : '';
+  if (n) markDate();
+  earlierObserver.disconnect();
+  // On guette le bas de la réserve, pas la réserve entière : celle-ci fait des dizaines de milliers de
+  // pixels, et s'y trouver la rendrait « visible » en permanence — le fil se chargerait alors d'un bout
+  // à l'autre, morceau par morceau.
+  const edge = el.querySelector('.hint');
+  if (edge) earlierObserver.observe(edge);
+}
+
+// La réserve est à l'échelle : être à 40 % de sa hauteur, c'est être à 40 % des sorties qu'elle représente,
+// déjà en mémoire et triées. On y lit donc la date survolée sans rien charger ni calculer.
+const MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
+function markDate() {
+  // Appelée à chaque image pendant le défilement : on sort tout de suite tant que la réserve est hors écran,
+  // c'est-à-dire presque toujours.
+  if (!gap || !earlier.length || scroller.scrollTop > gap) return;
+  const el = $('#list .earlier .hint');
+  if (!el) return;
+  const f = Math.min(1, Math.max(0, (scroller.scrollTop + scroller.clientHeight / 2) / gap));
+  const d = earlier[Math.min(earlier.length - 1, Math.floor(f * earlier.length))].date;
+  const s = MONTH.format(new Date(d + 'T12:00:00'));
+  el.innerHTML = `<small>Tu survoles</small>${esc(s.charAt(0).toUpperCase() + s.slice(1))}`;
+}
+let ticking = false;
+scroller.addEventListener('scroll', () => {
+  if (ticking) return;
+  ticking = true;
+  requestAnimationFrame(() => { ticking = false; markDate(); });
+}, { passive: true });
+
+// Retour à aujourd'hui : proposé dès que « À la une » a quitté l'écran. La flèche montre le geste à faire,
+// pas où se trouve la cible : « À la une » au-dessus (on est dans le futur) veut dire qu'il faut remonter.
+const heroObserver = new IntersectionObserver(([e]) => {
+  const b = $('#today');
+  b.hidden = e.isIntersecting;
+  b.classList.toggle('down', e.boundingClientRect.top > 0); // cible en dessous : on est dans le passé
+}, { root: scroller });
+
+// Jusqu'où va ce qu'on connaît, d'après les bornes du fichier (absentes d'une vieille copie gardée hors ligne).
+function endNote(past) {
+  const edge = past ? data.from : data.to;
+  if (!edge) return 'C’est tout ce qu’on connaît pour l’instant.';
+  const d = new Date(edge + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+  return past ? `C’est tout : on ne garde rien avant le ${d}.` : `C’est tout : les sorties sont connues jusqu’au ${d}.`;
 }
 
 function refreshCard(id) {
@@ -510,8 +713,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.type) setFilters({ type: t.dataset.type });
-  else if (t.dataset.when) { setFilters({ when: t.dataset.when }); window.scrollTo(0, 0); }
-  else if (t.dataset.days) setFilters({ days: +t.dataset.days });
+  else if (t.id === 'today') scroller.scrollTo({ top: $('#hero')?.offsetTop ?? 0, behavior: 'smooth' });
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
   else if (t.dataset.clear) setFilters({ [t.dataset.clear]: [] });
@@ -559,6 +761,11 @@ $('#frOnly').addEventListener('change', e => {
 
 function setView(v) {
   if (v === view) return;
+  // Un cadre masqué (display: none) perd sa position de défilement. On la note avant de partir, mesurée par
+  // rapport à « À la une » : la réserve du passé est ré-estimée au retour, une position brute ne voudrait
+  // plus rien dire. Sans ça on revenait tout en haut de la réserve, dans le vide, et le fil se remplissait
+  // morceau par morceau pendant plusieurs secondes pour rattraper.
+  if (view === 'list') keepDelta = scroller.scrollTop - ($('#hero')?.offsetTop ?? 0);
   view = v;
   showFilters(false);
   document.body.dataset.view = v;
@@ -571,7 +778,12 @@ function setView(v) {
   el[v].classList.add('enter');
   const page = el[v];
   page.addEventListener('animationend', function done(e) { if (e.target === page) { page.classList.remove('enter'); page.removeEventListener('animationend', done); } });
-  if (v === 'cal') renderCalendar(); else if (v === 'draw') showDraw(); else render(true);
+  // Retour sur Sorties : le fil est intact, les changements d'agenda l'ont déjà redessiné en arrière-plan.
+  // On rétablit seulement la position, au lieu de reconstruire des milliers de cartes pour rien.
+  if (v === 'cal') renderCalendar();
+  else if (v === 'draw') showDraw();
+  else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
+  else scroller.scrollTop = ($('#hero')?.offsetTop ?? 0) + (keepDelta ?? 0);
   window.scrollTo(0, 0);
 }
 
