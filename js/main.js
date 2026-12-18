@@ -461,6 +461,47 @@ scroller.addEventListener('scroll', () => {
   requestAnimationFrame(() => { ticking = false; markDate(); });
 }, { passive: true });
 
+// La liste défile seule dans son cadre : la molette au-dessus des filtres, de l'en-tête ou des marges ne
+// faisait rien. On la renvoie donc à la liste, sauf si ce qui est sous le curseur défile lui-même dans ce
+// sens (le panneau de filtres quand il déborde), ou pour un geste horizontal, un zoom (Ctrl) ou une fenêtre ouverte.
+const scrollsY = el => {
+  const o = getComputedStyle(el).overflowY;
+  return (o === 'auto' || o === 'scroll') && el.scrollHeight > el.clientHeight + 1;
+};
+document.addEventListener('wheel', e => {
+  if (view !== 'list' || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY) || scroller.contains(e.target)) return;
+  if (document.querySelector('dialog[open]')) return;
+  for (let el = e.target; el instanceof Element && el !== document.documentElement; el = el.parentElement) if (scrollsY(el)) return;
+  e.preventDefault();
+  const dy = e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? scroller.clientHeight : 1);
+  // Un pavé tactile envoie déjà de petits pas fluides : appliqués tels quels. Un cran de molette glisse.
+  if (Math.abs(dy) < 50) scroller.scrollTop += dy; else glide(dy);
+}, { passive: false });
+
+// Glissé court, comme le défilement natif. scrollBy({ behavior: 'smooth' }) mettait environ 300 ms à
+// s'arrêter et repartait de zéro à chaque cran : bien plus lent que sur la liste elle-même. Ici les crans
+// s'ajoutent au reste du trajet, et le trajet est appliqué par écarts plutôt qu'en position absolue : le
+// recalage fait pendant le chargement du passé (showEarlier) n'est ainsi pas écrasé.
+const GLIDE_MS = 100;
+let glideLeft = 0, glideDone = 0, glideStart = 0, glideRaf = 0;
+function glide(dy) {
+  glideLeft = glideLeft - glideDone + dy; // ce qui restait du trajet en cours, plus le nouveau cran
+  glideDone = 0;
+  glideStart = performance.now();
+  if (glideRaf) return;
+  const step = now => {
+    const p = Math.min(1, (now - glideStart) / GLIDE_MS);
+    // Départ rapide, arrivée douce. En pixels entiers : des fractions seraient arrondies une à une par le
+    // navigateur, et le trajet arriverait court.
+    const want = Math.round(glideLeft * (1 - (1 - p) ** 3));
+    scroller.scrollTop += want - glideDone;
+    glideDone = want;
+    if (p < 1) glideRaf = requestAnimationFrame(step);
+    else { glideRaf = 0; glideLeft = glideDone = 0; }
+  };
+  glideRaf = requestAnimationFrame(step);
+}
+
 // Retour à aujourd'hui : proposé dès que la charnière passé/aujourd'hui a quitté l'écran. La flèche montre le geste à faire,
 // pas où se trouve la cible : la charnière au-dessus (on est dans le futur) veut dire qu'il faut remonter.
 const nowObserver = new IntersectionObserver(([e]) => {
