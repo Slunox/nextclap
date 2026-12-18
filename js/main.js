@@ -26,8 +26,6 @@ let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (ti
 let open = null; // sortie dépliée
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
-const POSTER_BIG = 'https://image.tmdb.org/t/p/w342';
-let heroId = null; // sortie « À la une »
 
 // ---------- Données ----------
 async function loadData() {
@@ -178,40 +176,6 @@ function card(it, i = 0) {
 }
 const runtime = it => it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')}` : '';
 
-// ---------- À la une : la sortie la plus attendue des 7 prochains jours (parmi les filtres) ----------
-const LONG = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
-function renderHero(items, still = false) {
-  const el = $('#hero'); // absent quand la liste est vide (le fil n'est alors pas dessiné)
-  if (!el) { heroId = null; return; }
-  const t = today();
-  const it = filters.q.trim() ? null
-    : items.filter(x => x.date >= t && x.date <= addDays(t, 7) && (x.poster || x.posterUrl)).sort((a, b) => b.popularity - a.popularity)[0];
-  if (!it) { heroId = null; el.innerHTML = ''; return; }
-  still ||= heroId === it.id;
-  heroId = it.id;
-  const p = PLATFORM[it.platform];
-  const img = it.poster ? POSTER_BIG + it.poster : it.posterUrl;
-  const n = daysBetween(t, it.date);
-  const when = LONG.format(new Date(it.date + 'T12:00:00'));
-  const rel = n === 0 ? 'aujourd’hui' : n === 1 ? 'demain' : `dans ${n} jours`;
-  const added = agenda.has(it.id) || agenda.forItem(it.id).length > 0;
-  const facts = [it.label, runtime(it), it.genres.slice(0, 2).join(', ')].filter(Boolean).map(esc).join(' · ');
-  el.innerHTML = `<article class="hero" data-id="${esc(it.id)}"${still ? ' style="animation:none"' : ''}>
-    <img src="${esc(img)}" alt="">
-    <div class="txt">
-      <span class="kicker">À la une cette semaine</span>
-      <h2>${esc(it.title)}</h2>
-      <span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span>${esc(when.charAt(0).toUpperCase() + when.slice(1))} · ${rel}<span>· ${facts}</span></span>
-      <p>${esc(it.overview || '')}</p>
-      <div class="acts">
-        <button class="btn ${added ? 'added' : 'primary'}" data-add>${added ? ICON_TICK + 'Dans mon calendrier' : 'Ajouter au calendrier'}</button>
-        ${it.trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a>` : ''}
-        <a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">Fiche TMDB</a>
-      </div>
-    </div>
-  </article>`;
-}
-
 const ICON_ADD = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg>';
 const ICON_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg>';
 
@@ -223,7 +187,7 @@ let earlier = []; // déjà sorties, pas encore affichées (vers le haut)
 let shown = 0;
 let shownPast = 0;
 let gap = 0; // hauteur réservée au-dessus pour le passé pas encore dessiné
-let keepDelta = null; // position à rétablir, relative à « À la une », au retour d'un autre onglet
+let keepDelta = null; // position à rétablir, relative à aujourd'hui, au retour d'un autre onglet
 let listDay = ''; // jour du dernier rendu : passé minuit, « Aujourd'hui » n'est plus au même endroit
 let listDirty = false; // un redessin a été demandé pendant que le fil était masqué
 let dayCount = new Map();
@@ -246,8 +210,8 @@ function render(keep = false) {
   const [past, soon] = splitToday(items);
   const want = keep ? Math.max(PAGE, shown) : PAGE;
   const wantPast = keep ? shownPast : 0;
-  // Position gardée sous forme d'écart à « À la une », stable d'un rendu à l'autre même si la réserve change.
-  const delta = keep ? keepDelta ?? scroller.scrollTop - ($('#hero')?.offsetTop ?? 0) : 0;
+  // Position gardée sous forme d'écart à aujourd'hui, stable d'un rendu à l'autre même si la réserve change.
+  const delta = keep ? keepDelta ?? scroller.scrollTop - ($('#now')?.offsetTop ?? 0) : 0;
   keepDelta = null;
   listDay = today();
   moreObserver.disconnect();
@@ -269,7 +233,7 @@ function render(keep = false) {
     earlier = past;
     // Plus rien à venir avec ces filtres : on ouvre sur les dernières déjà sorties plutôt que sur une liste vide.
     if (!pending.length) { pending = earlier.slice(-PAGE); earlier = earlier.slice(0, -PAGE); }
-    list.innerHTML = '<div class="earlier"></div><div id="hero"></div><div class="sentinel"></div>';
+    list.innerHTML = '<div class="earlier"></div><div id="now"></div><div class="sentinel"></div>';
     more(want);
     if (wantPast) showEarlier(wantPast);
     // Un filtre serré (une seule plateforme) peut ne laisser que quelques sorties à venir. Il n'y a alors pas
@@ -284,14 +248,13 @@ function render(keep = false) {
     sizeSections(); // le premier morceau a été dessiné avant toute mesure possible
     renderEarlier();
   }
-  renderHero(soon, keep);
-  heroObserver.disconnect();
-  const hero = $('#hero');
-  if (hero) heroObserver.observe(hero); else $('#today').hidden = true;
-  // Le fil s'ouvre sur aujourd'hui, c'est-à-dire au ras de « À la une ». Mesuré sur l'élément lui-même
+  nowObserver.disconnect();
+  const now = $('#now');
+  if (now) nowObserver.observe(now); else $('#today').hidden = true;
+  // Le fil s'ouvre sur aujourd'hui, c'est-à-dire au ras du repère #now. Mesuré sur l'élément lui-même
   // plutôt que sur la réserve : s'il n'y a pas un écran de contenu en dessous, le navigateur rabote la
   // position, et viser la réserve laisserait du vide en haut.
-  scroller.scrollTop = (hero?.offsetTop ?? 0) + delta;
+  scroller.scrollTop = (now?.offsetTop ?? 0) + delta;
   const n = soon.length;
   for (const c of $$('.ffoot .count')) setCount(c, `${n} sortie${n > 1 ? 's' : ''} à venir`);
   // Le bouton du panneau (téléphone) dit combien de sorties il va montrer.
@@ -340,7 +303,7 @@ function showEarlier(n = PAGE) {
   if (!anchor || !earlier.length) return;
   const was = scroller.scrollHeight;
   // Repère sous tout le passé et jamais modifié ici : ce qui lui arrive est exactement ce que l'œil verrait.
-  const mark = $('#hero');
+  const mark = $('#now');
   const markTop = mark?.getBoundingClientRect().top;
   const chunk = earlier.slice(-n);
   earlier = earlier.slice(0, -n);
@@ -467,13 +430,13 @@ scroller.addEventListener('scroll', () => {
   requestAnimationFrame(() => { ticking = false; markDate(); });
 }, { passive: true });
 
-// Retour à aujourd'hui : proposé dès que « À la une » a quitté l'écran. La flèche montre le geste à faire,
-// pas où se trouve la cible : « À la une » au-dessus (on est dans le futur) veut dire qu'il faut remonter.
-const heroObserver = new IntersectionObserver(([e]) => {
+// Retour à aujourd'hui : proposé dès que la charnière passé/aujourd'hui a quitté l'écran. La flèche montre le geste à faire,
+// pas où se trouve la cible : la charnière au-dessus (on est dans le futur) veut dire qu'il faut remonter.
+const nowObserver = new IntersectionObserver(([e]) => {
   const b = $('#today');
   b.hidden = e.isIntersecting;
   b.classList.toggle('down', e.boundingClientRect.top > 0); // cible en dessous : on est dans le passé
-}, { root: scroller });
+}, { root: scroller, rootMargin: '4px 0px' }); // le repère n'a pas de hauteur : un arrondi au sous-pixel le ferait passer pour hors écran
 
 // Jusqu'où va ce qu'on connaît, d'après les bornes du fichier (absentes d'une vieille copie gardée hors ligne).
 function endNote(past) {
@@ -487,7 +450,6 @@ function refreshCard(id) {
   const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
   const it = data.items.find(x => x.id === id);
   if (el && it) el.outerHTML = card(it, +el.style.getPropertyValue('--d') || 0);
-  if (id === heroId) renderHero(visibleItems(), true);
   renderFilters(); // nombre de sorties ajoutées
 }
 
@@ -713,12 +675,24 @@ function renderAccount() {
   note.textContent = on ? `Synchronisé avec l’agenda « ${CONFIG.calendarName} »` : 'Calendrier gardé sur cet appareil. Connecte Google Agenda pour le retrouver partout.';
 }
 
+// Retour à aujourd'hui. En remontant depuis le passé, l'animation croise des morceaux qui se chargent et
+// recalent la réserve : la cible visée au départ n'est plus la bonne à l'arrivée. On vise donc à nouveau
+// le repère à la fin du geste (scrollend, ou un délai là où il n'existe pas), sans animation cette fois.
+function goToday() {
+  const aim = () => $('#now')?.offsetTop ?? 0;
+  scroller.scrollTo({ top: aim(), behavior: 'smooth' });
+  let done = false;
+  const fix = () => { if (done) return; done = true; if (Math.abs(scroller.scrollTop - aim()) > 1) scroller.scrollTop = aim(); };
+  if ('onscrollend' in window) scroller.addEventListener('scrollend', fix, { once: true });
+  else setTimeout(fix, 1500);
+}
+
 // ---------- Événements ----------
 document.addEventListener('click', e => {
   const t = e.target.closest('button');
   if (!t) return;
   if (t.dataset.type) setFilters({ type: t.dataset.type });
-  else if (t.id === 'today') scroller.scrollTo({ top: $('#hero')?.offsetTop ?? 0, behavior: 'smooth' });
+  else if (t.id === 'today') goToday();
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
   else if (t.dataset.clear) setFilters({ [t.dataset.clear]: [] });
@@ -767,10 +741,10 @@ $('#frOnly').addEventListener('change', e => {
 function setView(v) {
   if (v === view) return;
   // Un cadre masqué (display: none) perd sa position de défilement. On la note avant de partir, mesurée par
-  // rapport à « À la une » : la réserve du passé est ré-estimée au retour, une position brute ne voudrait
+  // rapport à aujourd'hui : la réserve du passé est ré-estimée au retour, une position brute ne voudrait
   // plus rien dire. Sans ça on revenait tout en haut de la réserve, dans le vide, et le fil se remplissait
   // morceau par morceau pendant plusieurs secondes pour rattraper.
-  if (view === 'list') keepDelta = scroller.scrollTop - ($('#hero')?.offsetTop ?? 0);
+  if (view === 'list') keepDelta = scroller.scrollTop - ($('#now')?.offsetTop ?? 0);
   view = v;
   showFilters(false);
   document.body.dataset.view = v;
@@ -788,7 +762,7 @@ function setView(v) {
   if (v === 'cal') renderCalendar();
   else if (v === 'draw') showDraw();
   else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
-  else scroller.scrollTop = ($('#hero')?.offsetTop ?? 0) + (keepDelta ?? 0);
+  else scroller.scrollTop = ($('#now')?.offsetTop ?? 0) + (keepDelta ?? 0);
 }
 
 // Menu : la pastille (ou le trait, sur téléphone) se place sous l'onglet choisi.

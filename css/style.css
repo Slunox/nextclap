@@ -196,7 +196,7 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 }
 .earlier .hint small { display: block; font-size: 10px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--fg2); }
 
-/* Retour à aujourd'hui : visible seulement quand « À la une » est sorti de l'écran, d'un côté ou de l'autre. */
+/* Retour à aujourd'hui : visible seulement quand la charnière passé/aujourd'hui est sortie de l'écran, d'un côté ou de l'autre. */
 .backtoday {
   position: absolute; left: 50%; translate: -50% 0; bottom: 16px; z-index: 8;
   display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 18px;
@@ -364,34 +364,8 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
   .side .ffoot { border-top: 0; padding-top: 0; }
 }
 
-/* ---------- À la une ---------- */
-.hero {
-  display: flex; gap: 28px; padding: 24px; background: var(--bg2); border: 1px solid var(--line); border-radius: 20px;
-  animation: rise .4s cubic-bezier(.2, .8, .2, 1) both;
-}
-/* Dans le fil, « À la une » n'hérite plus de l'écart de .content : le cadre est un bloc, pas une grille.
-   Sans marge il se retrouve collé au dernier jour du passé, juste au-dessus. Portée par l'article et non
-   par #hero, pour ne pas laisser d'écart fantôme les jours où il n'y a rien à mettre en avant. */
-#list .hero { margin: 22px 0; }
-.hero img, .hero .noimg { width: 150px; height: 225px; flex: none; border-radius: 12px; object-fit: cover; background: var(--bg3); display: grid; place-items: center; font-size: 40px; }
-.hero .txt { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+/* Surtitre (tirage au sort) */
 .kicker { font-size: 12px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
-.hero h2 { margin: 0; font-size: 36px; line-height: 1.05; letter-spacing: -.02em; }
-.hero .tags { font-size: 13px; color: var(--fg3); gap: 8px; }
-.hero p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--fg2); max-width: 600px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.hero .acts { display: flex; gap: 10px; margin-top: 6px; flex-wrap: wrap; }
-.hero .acts .btn { display: flex; align-items: center; gap: 8px; height: 42px; text-decoration: none; color: var(--fg3); }
-.hero .acts .btn.primary { color: var(--accent-fg); }
-.hero .acts .btn.added { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-line); }
-.hero .acts svg { width: 18px; height: 18px; stroke-width: 2.5; animation: pop .35s ease; }
-@media (max-width: 699px) {
-  .hero { gap: 14px; padding: 14px; border-radius: 18px; }
-  .hero img, .hero .noimg { width: 92px; height: 138px; }
-  .hero h2 { font-size: 21px; }
-  .hero p { display: none; }
-  .hero .acts .btn { height: 38px; padding: 0 12px; font-size: 13px; }
-  .hero .acts a.btn { display: none; }
-}
 
 /* ---------- Liste ---------- */
 main { padding-bottom: 24px; }
