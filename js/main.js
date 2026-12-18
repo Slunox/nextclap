@@ -27,6 +27,28 @@ let open = null; // sortie dépliée
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
 
+// Un même film peut sortir au cinéma puis en streaming : deux sorties, « m123-cinema » et « m123-netflix ».
+// Rangées ici par film (identifiant TMDB), pour dire sur chacune où et quand l'autre a lieu.
+let twins = new Map();
+const yearOf = iso => iso.slice(0, 4);
+const shortY = iso => short(iso) + (yearOf(iso) === yearOf(today()) ? '' : ' ' + yearOf(iso));
+function twinNote(it) {
+  const m = /^m(\d+)-/.exec(it.id);
+  if (!m) return '';
+  const others = (twins.get(m[1]) || []).filter(x => x.id !== it.id);
+  const t = today();
+  if (it.platform === 'cinema') {
+    // La prochaine sortie en streaming, sinon la plus récente déjà passée.
+    const s = others.filter(x => x.date >= t)[0] || others.filter(x => x.date < t).pop();
+    if (!s) return '';
+    const where = PLATFORM[s.platform].label;
+    return s.date >= t ? `Sur ${where} le ${shortY(s.date)}` : `Sur ${where} depuis le ${shortY(s.date)}`;
+  }
+  const c = others.find(x => x.platform === 'cinema');
+  if (!c) return '';
+  return c.date >= t ? `Au ciné le ${shortY(c.date)}` : `Sorti au ciné le ${shortY(c.date)}`;
+}
+
 // ---------- Données ----------
 async function loadData() {
   try {
@@ -39,6 +61,11 @@ async function loadData() {
     return;
   } finally {
     agenda.init(data?.items || []);
+  }
+  twins = new Map();
+  for (const it of data.items) {
+    const m = /^m(\d+)-/.exec(it.id);
+    if (m) (twins.get(m[1]) || twins.set(m[1], []).get(m[1])).push(it);
   }
   renderFilters();
   render();
@@ -151,6 +178,7 @@ function card(it, i = 0) {
     : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
   const meta = [it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
   const isOpen = open === it.id;
+  const twin = twinNote(it);
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
   const now = (it.now || []).filter(n => n !== p.label);
   return `<article class="card${isOpen ? ' open' : ''}" data-id="${esc(it.id)}" style="--d:${Math.min(i, 14)}">
@@ -159,7 +187,7 @@ function card(it, i = 0) {
       <span class="txt">
         <span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span><span class="when">${esc(it.label)}</span></span>
         <strong>${esc(it.title)}</strong>
-        <span class="meta">${meta}</span>
+        <span class="meta">${twin ? `<b class="twin">${esc(twin)}</b>${meta ? ' · ' : ''}` : ''}${meta}</span>
       </span>
     </button>
     <button class="add ${state}" data-add title="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}" aria-label="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}">
@@ -247,6 +275,9 @@ function render(keep = false) {
     gap = shown + shownPast ? Math.round(earlier.length * px / (shown + shownPast)) : 0;
     sizeSections(); // le premier morceau a été dessiné avant toute mesure possible
     renderEarlier();
+    // Le fil s'ouvre sur ce repère, en haut de l'écran : il dit qu'il y a du passé au-dessus, sinon personne
+    // ne pense à remonter. Seulement s'il y a bien les deux côtés (sans rien à venir, on ouvre déjà sur le passé).
+    if (soon.length && (earlier.length || shownPast)) $('#now').innerHTML = '<p class="pastcue"><span aria-hidden="true">↑</span> Déjà sorties : remonte pour les voir</p>';
   }
   nowObserver.disconnect();
   const now = $('#now');
@@ -665,7 +696,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 function renderAccount() {
   const b = $('#account');
   const note = $('#syncNote');
-  if (!cal.apiMode()) { b.hidden = true; note.hidden = true; return; }
+  if (!cal.apiMode()) { b.hidden = true; note.hidden = true; $('#remind').hidden = true; return; }
   b.hidden = false;
   const on = cal.isConnected() || cal.hasConsented();
   b.textContent = on ? 'Agenda synchronisé' : 'Connecter Google Agenda';
@@ -673,6 +704,10 @@ function renderAccount() {
   note.hidden = false;
   note.classList.toggle('on', on);
   note.textContent = on ? `Synchronisé avec l’agenda « ${CONFIG.calendarName} »` : 'Calendrier gardé sur cet appareil. Connecte Google Agenda pour le retrouver partout.';
+  // Le rappel passe par Google Agenda : proposé seulement une fois connecté.
+  const r = $('#remind');
+  r.hidden = !on;
+  r.setAttribute('aria-checked', String(cal.remindOn()));
 }
 
 // Retour à aujourd'hui. En remontant depuis le passé, l'animation croise des morceaux qui se chargent et
@@ -702,6 +737,15 @@ document.addEventListener('click', e => {
   else if (t.dataset.closefilters !== undefined) showFilters(false);
   else if (t.id === 'reset') { for (const q of $$('.q')) q.value = ''; setFilters({ ...DEFAULT_FILTERS }); }
   else if (t.dataset.view) setView(t.dataset.view);
+  else if (t.id === 'remind') {
+    const on = !cal.remindOn();
+    t.setAttribute('aria-checked', String(on));
+    t.disabled = true;
+    cal.setRemind(on)
+      .then(n => toast(on ? `Rappel la veille activé${n ? ` sur ${n} sortie${n > 1 ? 's' : ''} à venir` : ''}` : 'Rappels désactivés'),
+        err => toast(`${err.message}. Réessaie pour terminer.`, true))
+      .finally(() => { t.disabled = false; renderAccount(); });
+  }
   else if (t.id === 'account') {
     // Déjà autorisé mais connexion expirée : le clic reconnecte (et relit l'agenda).
     if (cal.isConnected()) {

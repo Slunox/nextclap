@@ -14,7 +14,7 @@
 // Sans identifiant : le bouton ouvre Google Agenda avec l'événement prérempli, l'utilisateur l'enregistre.
 import { CONFIG } from './config.js';
 import { PLATFORMS, platInfo, platformOf } from './platforms.js';
-import { addDays, load, save, today } from './util.js';
+import { addDays, load, save, today, pool } from './util.js';
 import { code, epLabel } from './agenda.js';
 
 const SCOPES = [
@@ -27,6 +27,7 @@ const K_TOKEN = 'sorties.googleToken';
 const K_EMAIL = 'sorties.googleEmail';
 const K_SESSION = 'sorties.googleSession'; // session de cet appareil auprès du Worker
 const K_LOGIN = 'sorties.googleLogin'; // connexion au Worker en cours, quand l'appli a dû être quittée
+const K_REMIND = 'sorties.remind'; // rappel la veille, réglé sur cet appareil
 const SERVER = (CONFIG.authServer || '').replace(/\/+$/, '');
 // Repère dans la description : retrouve l'agenda même si l'utilisateur l'a renommé.
 const MARK = 'Sorties ajoutées depuis l’appli NextClap';
@@ -411,13 +412,34 @@ export async function addEvent(entry, item, { known, skip = () => false } = {}) 
       start: { date: entry.date },
       end: { date: addDays(entry.date, 1) },
       transparency: 'transparent', // ne marque pas la journée comme occupée
-      reminders: { useDefault: false, overrides: [] }, // aucune notification
+      reminders: reminders(), // aucune notification, ou la veille à 18 h si l'utilisateur l'a demandé
       colorId: platInfo(entry.platform).gcal,
       ...(item?.url ? { source: { title: 'NextClap', url: item.url } } : {}),
       extendedProperties: { private: entryProps(entry) },
     },
   });
   return ev.id;
+}
+
+// Rappel la veille à 18 h. Pour un événement « journée entière », Google compte les minutes avant minuit du
+// jour même : 6 h avant, c'est 18 h la veille. Une notification de l'appli Google Agenda, sur tous les appareils
+// du compte — rien à faire tourner chez nous. Sans le réglage, aucune notification (le choix d'origine).
+const REMIND_MIN = 6 * 60;
+export const remindOn = () => load(K_REMIND, false);
+const reminders = () => ({ useDefault: false, overrides: remindOn() ? [{ method: 'popup', minutes: REMIND_MIN }] : [] });
+// Change le réglage et l'applique aux sorties à venir déjà dans l'agenda. Renvoie le nombre de sorties changées.
+// Le réglage est gardé même si une modification échoue : les ajouts suivants le suivent, et un nouvel essai
+// reprend celles qui manquent (celles déjà à jour sont sautées).
+export async function setRemind(on) {
+  save(K_REMIND, on);
+  const id = encodeURIComponent(await calendarId());
+  const timeMin = encodeURIComponent(new Date(today() + 'T00:00:00').toISOString());
+  const todo = (await allEvents(decodeURIComponent(id), `&timeMin=${timeMin}`)).filter(e => {
+    const has = !e.reminders?.useDefault && (e.reminders?.overrides || []).some(r => r.method === 'popup' && r.minutes === REMIND_MIN);
+    return has !== on || e.reminders?.useDefault;
+  });
+  await pool(todo, 4, e => api(`/calendars/${id}/events/${encodeURIComponent(e.id)}`, { method: 'PATCH', body: { reminders: reminders() } }));
+  return todo.length;
 }
 
 // Événements déjà dans l'agenda pour les épisodes de la saison of (sortiesId -> événement), en une demande.

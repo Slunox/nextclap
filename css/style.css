@@ -196,6 +196,14 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 }
 .earlier .hint small { display: block; font-size: 10px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; color: var(--fg2); }
 
+/* Charnière passé/aujourd'hui : un trait et une invite, en haut de l'écran à l'ouverture du fil. */
+.pastcue {
+  display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 0 14px;
+  font-size: 12px; font-weight: 600; letter-spacing: .04em; color: var(--fg2); white-space: nowrap;
+}
+.pastcue::before, .pastcue::after { content: ""; flex: 1; height: 1px; background: var(--line2); }
+.pastcue span { color: var(--accent); font-size: 14px; }
+
 /* Retour à aujourd'hui : visible seulement quand la charnière passé/aujourd'hui est sortie de l'écran, d'un côté ou de l'autre. */
 .backtoday {
   position: absolute; left: 50%; translate: -50% 0; bottom: 16px; z-index: 8;
@@ -417,6 +425,10 @@ h2.dtitle {
 .txt strong { font-size: 16px; line-height: 1.25; overflow-wrap: anywhere; }
 .card .txt strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .meta { font-size: 13px; color: var(--fg2); }
+/* Deux lignes au plus : toutes les cartes gardent la même hauteur maximale, dont dépend le calcul du fil.
+   Le film sorti ailleurs (cinéma, streaming) passe en tête, c'est l'info la plus utile quand il y en a une. */
+.card .meta { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.meta .twin { font-weight: 600; color: var(--fg3); }
 .badge {
   justify-self: start; font-size: 11px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
   padding: 2px 7px; border-radius: 5px; color: #fff; background: var(--c);
@@ -485,6 +497,7 @@ footer p { margin: 10px 0 0; }
   .calmain { order: 2; display: flex; flex-direction: column; gap: 12px; }
   .nextlist { order: 3; }
   .sync { order: 4; }
+  .remind { order: 5; }
   #cal:not(.month) .nextlist { display: none; }
   .agday.past, .agday.none:not(.today), .agmore[data-agmore="-1"] { display: none; }
 }

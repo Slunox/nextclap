@@ -6,7 +6,7 @@
 // retélécharge tout avec cache: 'reload' — c'est le seul moyen de les rafraîchir ensemble.
 // Nouvelle icône : changer le ?v= des icônes ici, dans index.html et le manifeste (Chrome ne met à jour
 // l'icône d'une appli installée que si son adresse change).
-const CACHE = 'sorties-7';
+const CACHE = 'sorties-8';
 // Affiches à part : gardées d'une version à l'autre de l'appli, limitées aux plus récentes.
 const IMG_CACHE = 'sorties-img';
 const IMG_MAX = 400;
