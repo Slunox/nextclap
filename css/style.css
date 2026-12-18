@@ -111,6 +111,7 @@ h1, h2, h3 { font-family: var(--display); }
   display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px;
 }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.02em; }
+.brand img { width: 40px; height: 40px; }
 .acct { display: flex; justify-content: flex-end; }
 .account {
   display: flex; align-items: center; gap: 8px;
@@ -143,7 +144,7 @@ h1, h2, h3 { font-family: var(--display); }
   .top { position: relative; backdrop-filter: none; background: var(--bg); border-bottom: 0; }
   .bar { grid-template-columns: 1fr auto; }
   .brand { font-size: 20px; }
-  .brand img { width: 28px; height: 28px; }
+  .brand img { width: 36px; height: 36px; }
   .tabs {
     position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
     display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0;
