@@ -20,7 +20,21 @@ export const OTHER = { key: 'other', label: 'Autre', color: '#6B7280', gcal: '8'
 
 // Les filtres de la liste : les plateformes suivies, puis « Autre ».
 export const FILTER_PLATFORMS = [...PLATFORMS, OTHER];
-export const PLATFORM = Object.fromEntries(FILTER_PLATFORMS.map(p => [p.key, p]));
+
+// Jeux vidéo. Un jeu sort souvent sur plusieurs machines le même jour : sa plateforme est GAME (au calendrier,
+// dans Google Agenda), et ses machines sont dans platforms (cartes, filtres). igdb : identifiants chez IGDB.
+export const GAME = { key: 'game', label: 'Jeu vidéo', color: '#2F8F4E', gcal: '2', match: null };
+export const GAME_PLATFORMS = [
+  { key: 'pc',     label: 'PC',     color: '#5B6475', igdb: [6] },
+  { key: 'ps5',    label: 'PS5',    color: '#0B5BD3', igdb: [167] },
+  { key: 'xbox',   label: 'Xbox',   color: '#107C10', igdb: [169] },
+  { key: 'switch', label: 'Switch', color: '#D7000F', igdb: [130, 508] }, // Switch et Switch 2
+];
+export const PLATFORM = Object.fromEntries([...FILTER_PLATFORMS, GAME, ...GAME_PLATFORMS].map(p => [p.key, p]));
+
+// Film, série ou jeu : l'image de remplacement quand il n'y a pas d'affiche, et le mot dans Google Agenda.
+export const kindIcon = kind => ({ film: '🎬', jeu: '🎮' })[kind] || '📺';
+export const kindName = kind => ({ film: 'Film', jeu: 'Jeu' })[kind] || 'Série';
 
 // Plateforme d'après un nom, ou null si elle n'est pas suivie.
 export function platformOf(name) {

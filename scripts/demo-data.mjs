@@ -18,7 +18,9 @@ function rng(seed) { let s = seed >>> 0; return () => (s = (s * 1664525 + 101390
 
 export async function demoData(total = 6000) {
   const src = JSON.parse(await readFile(join(ROOT, 'data', 'releases.json'), 'utf8'));
-  const pool = (src.items || []).filter(it => it.poster);
+  // Les résumés sont dans un fichier à part, rangés par id : remis dans les sorties, dont l'id change ici.
+  const texts = JSON.parse(await readFile(join(ROOT, 'data', 'overviews.json'), 'utf8'));
+  const pool = (src.items || []).filter(it => it.poster).map(it => ({ ...it, overview: texts[it.id] || '' }));
   if (!pool.length) throw new Error('data/releases.json ne contient aucune sortie avec affiche : lance d’abord scripts/build-data.mjs');
 
   const rand = rng(42);

@@ -6,14 +6,14 @@
 // retélécharge tout avec cache: 'reload' — c'est le seul moyen de les rafraîchir ensemble.
 // Nouvelle icône : changer le ?v= des icônes ici, dans index.html et le manifeste (Chrome ne met à jour
 // l'icône d'une appli installée que si son adresse change).
-const CACHE = 'sorties-9';
+const CACHE = 'sorties-10';
 // Affiches à part : gardées d'une version à l'autre de l'appli, limitées aux plus récentes.
 const IMG_CACHE = 'sorties-img';
 const IMG_MAX = 400;
 const FILES = [
-  './', 'index.html', 'manifest.webmanifest', 'icon-192.png?v=4', 'icon-512.png?v=4', 'apple-touch-icon.png?v=4', 'icon-maskable-512.png?v=4',
-  'css/style.css', 'js/main.js', 'js/config.js', 'js/util.js', 'js/platforms.js', 'js/calendar.js', 'js/agenda.js', 'js/calview.js', 'js/draw.js',
-  'data/releases.json',
+  './', 'index.html', 'manifest.webmanifest', 'icon-96.png?v=4', 'icon-192.png?v=4', 'icon-512.png?v=4', 'apple-touch-icon.png?v=4', 'icon-maskable-512.png?v=4',
+  'css/style.css', 'js/main.js', 'js/config.js', 'js/util.js', 'js/platforms.js', 'js/calendar.js', 'js/agenda.js', 'js/calview.js', 'js/draw.js', 'js/texts.js',
+  'data/releases.json', 'data/overviews.json', 'data/games.json', 'data/games-overviews.json',
 ];
 
 self.addEventListener('install', e => {
@@ -43,7 +43,7 @@ self.addEventListener('fetch', e => {
   // On ne garde que des copies lisibles, téléchargées ici en CORS, sans passer par le cache du navigateur :
   // TMDB n'envoie l'autorisation CORS que si on la demande, et les copies que le navigateur a gardées pour les
   // <img> ne l'ont pas (demander les <img> en crossorigin cassait les affiches déjà vues).
-  if (url.hostname === 'image.tmdb.org') {
+  if (url.hostname === 'image.tmdb.org' || url.hostname === 'images.igdb.com') {
     e.respondWith(caches.open(IMG_CACHE).then(async c => {
       const hit = await c.match(url.href);
       if (hit) return hit;

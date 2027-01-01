@@ -1,5 +1,5 @@
-# Met à jour data/releases.json et data/catalog.json chaque nuit (et à la demande, onglet Actions > « Mise à jour des sorties »).
-# Nécessite le secret TMDB_API_KEY (Settings > Secrets and variables > Actions).
+# Met à jour les fichiers de data/ chaque nuit (et à la demande, onglet Actions > « Mise à jour des sorties »).
+# Nécessite les secrets TMDB_API_KEY, IGDB_CLIENT_ID et IGDB_CLIENT_SECRET (Settings > Secrets and variables > Actions).
 name: Mise à jour des sorties
 on:
   schedule:
@@ -18,9 +18,15 @@ jobs:
       - run: node scripts/build-data.mjs
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      # Un échec côté jeux ne doit pas empêcher d'enregistrer les films et séries.
+      - run: node scripts/build-games.mjs
+        continue-on-error: true
+        env:
+          IGDB_CLIENT_ID: ${{ secrets.IGDB_CLIENT_ID }}
+          IGDB_CLIENT_SECRET: ${{ secrets.IGDB_CLIENT_SECRET }}
       - name: Enregistre les nouvelles données
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898341+github-actions[bot]@users.noreply.github.com"
-          git add data/releases.json data/catalog.json
+          git add data
           git diff --cached --quiet || git commit -m "Sorties du $(date +%F)" && git push

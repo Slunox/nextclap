@@ -19,6 +19,9 @@ s'ouvre instantanément, même hors ligne.
 - **Séries** : nouvelles séries et nouvelles saisons, TMDB ; pour les saisons
   récentes ou à venir, la date de chaque épisode (TMDB). Les séries d'autres chaînes (MGM+, AMC…) qu'on peut
   regarder en France sont rangées sous leur plateforme française, ou sous « Autre » quand elle n'est pas suivie.
+- **Jeux vidéo** (`data/games.json`) : PC, PS5, Xbox et Switch, attendus par au moins 5 membres d'IGDB. Ceux dont la
+  date n'est pas précise (« 2e trimestre 2027 ») sont à part, sous « À préciser ». Chargé seulement si on y va.
+- **Résumés** (`data/overviews.json`, `data/games-overviews.json`) : à part, lus à l'ouverture d'une fiche.
 - **Catalogue du tirage** (`data/catalog.json`) : les films et séries les plus populaires disponibles en France
   avec un abonnement à chaque plateforme suivie (TMDB). Chargé seulement à l'ouverture de l'onglet Tirage.
 
@@ -34,11 +37,15 @@ js/agenda.js             Calendrier de l'appli : sorties ajoutées et leur date,
 js/calview.js            Vue « Mon calendrier » : mois, recherche, glisser-déposer, fenêtre d'ajout
 js/draw.js               Vue « Tirage » : filtres, tirage au sort, déjà vus
 js/config.js             Réglages : identifiant OAuth Google, adresse du Worker, nom de l'agenda
+js/texts.js              Résumés, chargés à l'ouverture d'une fiche
 js/util.js               Petites fonctions sans dépendance
 sw.js                    Service worker (mode hors ligne)
 data/releases.json       Les sorties (un an passé et un an à venir), régénérées chaque nuit
+data/games.json          Les jeux vidéo, datés et à préciser, régénérés chaque nuit
+data/*overviews.json     Les résumés, à part pour alléger le chargement
 data/catalog.json        Le catalogue du tirage au sort, régénéré chaque nuit
-scripts/build-data.mjs   Préparation des deux fichiers de données depuis TMDB
+scripts/build-data.mjs   Préparation des films et séries depuis TMDB
+scripts/build-games.mjs  Préparation des jeux depuis IGDB
 scripts/serve.mjs        Serveur local pour essayer l'appli (--demo : sorties factices en nombre)
 scripts/demo-data.mjs    Sorties factices et calendrier pré-rempli pour les essais, sans rien écrire sur le disque
 .github/workflows/data.yml  Mise à jour nocturne des sorties
@@ -48,17 +55,19 @@ GOOGLE.md                Mise en place de la connexion Google Agenda
 
 ## En local
 
-Mettre la clé TMDB dans un fichier `.env` (jamais versionné) : `TMDB_API_KEY=...`
+Mettre la clé TMDB dans un fichier `.env` (jamais versionné) : `TMDB_API_KEY=...` ; pour les jeux, `IGDB_CLIENT_ID=...`
+et `IGDB_CLIENT_SECRET=...` (application à créer sur https://dev.twitch.tv/console ; gratuit pour un usage non commercial)
 
 ```
 node scripts/build-data.mjs     # met à jour les sorties (environ 2 minutes)
+node scripts/build-games.mjs    # met à jour les jeux
 node scripts/serve.mjs          # http://localhost:8080
 ```
 
 ## Mise en ligne (GitHub Pages)
 
 1. Pousser le dépôt sur GitHub, activer Pages (branche `main`, dossier racine).
-2. Ajouter le secret `TMDB_API_KEY` (Settings > Secrets and variables > Actions).
+2. Ajouter les secrets `TMDB_API_KEY`, `IGDB_CLIENT_ID` et `IGDB_CLIENT_SECRET` (Settings > Secrets and variables > Actions).
 3. Pour la connexion Google Agenda : voir [GOOGLE.md](GOOGLE.md).
 
 Données [TMDB](https://www.themoviedb.org/). Cette appli utilise

@@ -1,4 +1,5 @@
 // Prépare data/releases.json : les sorties en France, de l'année passée à l'année qui vient ;
+// data/overviews.json : leurs résumés, à part (les deux tiers du poids, lus seulement à l'ouverture d'une fiche) ;
 // et data/catalog.json : ce qu'on peut regarder maintenant sur les plateformes suivies (pour le tirage au sort).
 //   node scripts/build-data.mjs
 // La clé TMDB vient de la variable d'environnement TMDB_API_KEY, ou du fichier .env (jamais versionné).
@@ -344,7 +345,9 @@ writeFileSync(join(ROOT, 'data', 'catalog.json'), JSON.stringify({ generated: ne
 console.log(`Catalogue du tirage : ${cat.length} titres (${cat.filter(i => i.kind === 'film').length} films)`);
 const items = [...films, ...shows]
   .sort((a, b) => a.date.localeCompare(b.date) || b.popularity - a.popularity);
-const out = { generated: new Date().toISOString(), from: FROM, to: TO, items };
+const overviews = Object.fromEntries(items.filter(i => i.overview).map(i => [i.id, i.overview]));
+writeFileSync(join(ROOT, 'data', 'overviews.json'), JSON.stringify(overviews));
+const out = { generated: new Date().toISOString(), from: FROM, to: TO, items: items.map(({ overview, ...it }) => it) };
 writeFileSync(join(ROOT, 'data', 'releases.json'), JSON.stringify(out));
 const count = k => items.filter(i => i.platform === k).length;
 console.log(`${items.length} sorties du ${FROM} au ${TO} (${films.length} films, ${shows.length} séries) en ${Math.round((Date.now() - t0) / 1000)} s`);

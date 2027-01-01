@@ -3,7 +3,8 @@
 // les glissant sur un autre jour.
 //
 // Ne fait pas les ajouts elle-même : elle appelle les actions de main.js (ctx), qui s'occupent aussi de Google.
-import { PLATFORMS, platInfo } from './platforms.js';
+import { PLATFORMS, GAME, platInfo, kindIcon } from './platforms.js';
+import { textHTML } from './texts.js';
 import { esc, today, addDays, daysBetween, fold, load, save, setSeg } from './util.js';
 import * as agenda from './agenda.js';
 
@@ -287,7 +288,7 @@ export function openSheet(id, scope = 'one') {
   const url = it?.url || (tm ? `https://www.themoviedb.org/${tm[1] === 'm' ? 'movie' : 'tv'}/${tm[2]}` : '');
   $('#sheetBody').innerHTML = `
     <div class="shead">
-      ${img ? `<img src="${esc(img)}" alt="">` : `<span class="noimg">${e.kind === 'film' ? '🎬' : '📺'}</span>`}
+      ${img ? `<img src="${esc(img)}" alt="">` : `<span class="noimg">${kindIcon(e.kind)}</span>`}
       <div class="txt"><span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span>${c && !e.ep ? `<span class="code">${esc(c)}</span>` : ''}</span>
         <h3 id="sheetTitle">${esc(e.title)}</h3>${season ? `<span class="season">${esc(season)}</span>` : ''}${meta ? `<span class="meta">${meta}</span>` : ''}</div>
       <button class="x" data-close aria-label="Fermer">×</button>
@@ -300,7 +301,7 @@ export function openSheet(id, scope = 'one') {
         <small>${x.id === e.id ? 'Celui-ci' : x.date < t ? 'Passé' : x.ep[1] === x.epTotal ? 'Dernier' : ''}</small></button>`).join('')}</div>
     </div>` : ''}
     ${it?.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
-    ${it ? `<p class="ov">${esc(it.overview || 'Pas encore de résumé.')}</p>` : url ? '' : '<p class="hint">Sortie ajoutée à la main.</p>'}
+    ${it ? textHTML(it, 'ov') : !e.id.startsWith('u') ? '' : '<p class="hint">Sortie ajoutée à la main.</p>'}
     ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
     ${url ? `<p class="links">${it?.runtime ? `<span>${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')}</span>` : ''}${it?.trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a>` : ''}<a class="btn" href="${esc(url)}" target="_blank" rel="noopener">Voir la fiche</a></p>` : ''}
     ${eps.length > 1 ? `<p class="scopel">Retirer ou changer la date de</p>
@@ -358,7 +359,7 @@ function setupSwipe(grid) {
 
 function thumb(x) {
   const img = x.poster ? POSTER + x.poster : x.posterUrl;
-  return img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${x.kind === 'film' ? '🎬' : '📺'}</span>`;
+  return img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${kindIcon(x.kind)}</span>`;
 }
 
 // ---------- Recherche ----------
@@ -602,7 +603,12 @@ function updateDialog() {
 
 function setupDialog() {
   const dlg = $('#dlg');
-  $('#dlgPlat').innerHTML = [...PLATFORMS, platInfo('other')].map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join('');
+  $('#dlgPlat').innerHTML = [...PLATFORMS, GAME, platInfo('other')].map(p => `<option value="${p.key}">${esc(p.label)}</option>`).join('');
+  // Un jeu n'est pas sur Netflix, ni un film sur console : le lieu suit le type.
+  $('#dlgKind').addEventListener('change', e => {
+    const plat = $('#dlgPlat'), game = e.target.value === 'jeu';
+    if (game !== (plat.value === 'game')) plat.value = game ? 'game' : 'netflix';
+  });
   $('#dlgQuick').addEventListener('click', e => {
     const b = e.target.closest('[data-date]');
     if (b) { $('#dlgDate').value = b.dataset.date; updateDialog(); }

@@ -13,7 +13,7 @@
 //
 // Sans identifiant : le bouton ouvre Google Agenda avec l'événement prérempli, l'utilisateur l'enregistre.
 import { CONFIG } from './config.js';
-import { PLATFORMS, platInfo, platformOf } from './platforms.js';
+import { PLATFORMS, platInfo, platformOf, kindName } from './platforms.js';
 import { addDays, load, save, today, pool } from './util.js';
 import { code, epLabel } from './agenda.js';
 
@@ -349,13 +349,13 @@ async function mergeCalendars(ids) {
 function eventTitle(entry) {
   const where = entry.network || platInfo(entry.platform).label;
   const c = code(entry);
-  return `[${where}] - ${entry.title}${c ? ' ' + c : ''} (${entry.kind === 'film' ? 'Film' : 'Série'})`;
+  return `[${where}] - ${entry.title}${c ? ' ' + c : ''} (${kindName(entry.kind)})`;
 }
 // item : la sortie complète quand elle vient de la liste (absente pour une sortie saisie à la main).
 function eventDetails(item, entry) {
   if (!item) return 'Ajouté depuis l’appli NextClap';
   const label = [item.label, entry && epLabel(entry)].filter(Boolean).join(' · ');
-  return [label + (item.genres?.length ? ' · ' + item.genres.join(', ') : ''), item.overview, item.url].filter(Boolean).join('\n\n');
+  return [[label, item.genres?.join(', ')].filter(Boolean).join(' · '), item.overview, item.url].filter(Boolean).join('\n\n');
 }
 // De quoi réafficher l'entrée dans l'appli, depuis n'importe quel appareil.
 function entryProps(entry) {
@@ -368,7 +368,7 @@ function entryProps(entry) {
   };
 }
 // Événement -> entrée. Les événements des versions précédentes n'ont que sortiesId : le reste vient du titre.
-const SUMMARY = /^\[(.+?)\] - (.+?)(?: S\d+(?: É[\d–]+)?)? \((Film|Série)\)$/;
+const SUMMARY = /^\[(.+?)\] - (.+?)(?: S\d+(?: É[\d–]+)?)? \((Film|Série|Jeu)\)$/;
 const byLabel = l => (l && (PLATFORMS.find(p => p.label === l)?.key || platformOf(l))) || null;
 function entryOf(e) {
   const p = e.extendedProperties?.private || {};
@@ -378,7 +378,7 @@ function entryOf(e) {
   const network = p.sortiesNetwork || (platform === 'tv' || platform === 'other' ? m?.[1] : undefined);
   return {
     id: p.sortiesId, eventId: e.id, date: e.start?.date || (e.start?.dateTime || '').slice(0, 10),
-    title: p.sortiesTitle || m?.[2] || e.summary || '', kind: p.sortiesKind || (m?.[3] === 'Film' ? 'film' : 'serie'),
+    title: p.sortiesTitle || m?.[2] || e.summary || '', kind: p.sortiesKind || ({ Film: 'film', Jeu: 'jeu' }[m?.[3]] || 'serie'),
     platform, ...(network ? { network } : {}),
     ...(poster ? (poster.startsWith('http') ? { posterUrl: poster } : { poster }) : {}),
     ...(+p.sortiesSeason ? { season: +p.sortiesSeason } : {}),

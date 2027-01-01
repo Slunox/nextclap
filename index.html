@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>NextClap</title>
-  <meta name="description" content="Les prochaines sorties films et séries en France : cinéma, Netflix, Prime Video, Disney+… à ajouter à Google Agenda.">
+  <meta name="description" content="Les prochaines sorties films, séries et jeux vidéo en France : cinéma, Netflix, Prime Video, Disney+, PC, consoles… à ajouter à Google Agenda.">
   <meta name="theme-color" content="#0E1016">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="icon" href="icon-192.png?v=4" type="image/png">
+  <link rel="icon" href="icon-96.png?v=4" type="image/png">
   <link rel="apple-touch-icon" href="apple-touch-icon.png?v=4">
   <link rel="stylesheet" href="css/style.css">
   <link rel="preload" href="data/releases.json" as="fetch" crossorigin>
@@ -15,7 +15,7 @@
 <body data-view="list">
   <header class="top">
     <div class="bar">
-      <h1 class="brand"><img src="icon-192.png?v=4" alt="" width="40" height="40">NextClap</h1>
+      <h1 class="brand"><img src="icon-96.png?v=4" alt="" width="40" height="40">NextClap</h1>
       <nav id="view" class="tabs" aria-label="Affichage">
         <button data-view="list" aria-pressed="true">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M8 4v5M16 4v5"/></svg><span>Sorties</span></button>
@@ -34,6 +34,7 @@
   <section id="sorties" class="layout">
     <aside id="filters" class="side fsheet" aria-label="Filtres">
       <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+      <div class="seg pill f-world" data-seg="world" role="group" aria-label="Films et séries, ou jeux"></div>
       <label class="search f-search">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
         <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
@@ -64,6 +65,7 @@
     <div class="content">
       <!-- Enfant direct de .content : une barre collante ne tient que dans les limites de son parent,
            et .mtools ne fait que la hauteur des filtres. -->
+      <div class="seg pill mworld" data-seg="world" role="group" aria-label="Films et séries, ou jeux"></div>
       <div class="mrow">
         <label class="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -89,7 +91,7 @@
         <div id="stream"><p class="empty">Chargement des sorties…</p></div>
         <footer>
           <p id="updated"></p>
-          <p>Données <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. Cette appli utilise l’API TMDB sans être approuvée ni certifiée par TMDB.</p>
+          <p>Données <a href="https://www.themoviedb.org/" target="_blank" rel="noopener">TMDB</a>. Cette appli utilise l’API TMDB sans être approuvée ni certifiée par TMDB. Jeux vidéo : <a href="https://www.igdb.com/" target="_blank" rel="noopener">IGDB</a>.</p>
           <p><a href="privacy.html">Confidentialité</a></p>
         </footer>
       </main>
@@ -116,7 +118,7 @@
         <div class="calsearch">
           <label class="search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <input id="calq" type="search" placeholder="Ajouter un film ou une série" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
+            <input id="calq" type="search" placeholder="Film, série ou jeu à ajouter" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
           </label>
           <div id="calres" class="results"></div>
         </div>
@@ -201,7 +203,7 @@
       <div id="dlgManual" class="fields">
         <label>Titre <input id="dlgName" maxlength="200" required autocomplete="off"></label>
         <div class="row">
-          <label>Type <select id="dlgKind"><option value="serie">Série</option><option value="film">Film</option></select></label>
+          <label>Type <select id="dlgKind"><option value="serie">Série</option><option value="film">Film</option><option value="jeu">Jeu</option></select></label>
           <label>Où <select id="dlgPlat"></select></label>
         </div>
       </div>

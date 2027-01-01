@@ -1,5 +1,6 @@
 // Point d'entrée : chargement des sorties, filtres, affichage, calendrier de l'appli et Google Agenda.
-import { FILTER_PLATFORMS, PLATFORM } from './platforms.js';
+import { FILTER_PLATFORMS, GAME_PLATFORMS, PLATFORM, kindIcon } from './platforms.js';
+import { textHTML, withText } from './texts.js';
 import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, setSeg } from './util.js';
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
@@ -18,10 +19,29 @@ const DEFAULT_FILTERS = { type: 'all', platforms: [], genres: [], q: '', onlyAdd
 // la comparaison avec les valeurs par défaut, et « Tout réinitialiser » resterait actif pour toujours.
 // Object.entries(null) lève : ce code s'exécute au chargement du module, une erreur ici laisserait la page
 // figée sur « Chargement des sorties… ». Un stockage abîmé ne doit pas pouvoir emporter l'appli entière.
-const stored = load(K_FILTERS, {});
-const saved = Object.fromEntries(Object.entries(stored && typeof stored === 'object' ? stored : {}).filter(([k]) => k in DEFAULT_FILTERS));
-let filters = { ...DEFAULT_FILTERS, ...saved, q: '' };
-let data = null;
+function savedFilters(w) {
+  const stored = load(WORLDS[w].filters, {});
+  const saved = Object.fromEntries(Object.entries(stored && typeof stored === 'object' ? stored : {}).filter(([k]) => k in DEFAULT_FILTERS));
+  return { ...DEFAULT_FILTERS, ...saved, q: '' };
+}
+// Deux univers dans la même liste : les films et séries, et les jeux. Chacun a son fichier (celui des jeux n'est
+// chargé que si on y va, ou pour « Mon calendrier », commun aux deux) et ses filtres. Le type « tbd » des jeux
+// montre ceux dont la date n'est pas encore précise (soon), rangés par période.
+const WORLDS = {
+  video: { file: 'data/releases.json', filters: K_FILTERS, platforms: FILTER_PLATFORMS, one: 'sortie', many: 'sorties',
+    types: [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']] },
+  games: { file: 'data/games.json', filters: 'sorties.filters.games', platforms: GAME_PLATFORMS, one: 'jeu', many: 'jeux',
+    types: [['all', 'Datés'], ['tbd', 'À préciser']] },
+};
+const K_WORLD = 'sorties.world';
+let world = load(K_WORLD, 'video') === 'games' ? 'games' : 'video';
+const sets = { video: null, games: null }; // les fichiers chargés
+let filters = savedFilters(world);
+let data = null; // celui de l'univers affiché
+const isTbd = () => world === 'games' && filters.type === 'tbd';
+// Une sortie, quel que soit son univers (les dates à préciser comprises).
+const findItem = id => [sets.video?.items, sets.games?.items, sets.games?.soon].reduce((r, l) => r || l?.find(x => x.id === id), null);
+const datedItems = () => [...(sets.video?.items || []), ...(sets.games?.items || [])];
 let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (tirage au sort)
 let open = null; // sortie dépliée
 
@@ -53,29 +73,66 @@ function twinNote(it) {
 async function loadData() {
   try {
     // Même requête que le <link rel="preload"> de la page, pour en reprendre le téléchargement.
-    const res = await fetch('data/releases.json');
+    const res = await fetch(WORLDS.video.file);
     if (!res.ok) throw new Error(res.status);
-    data = await res.json();
+    sets.video = await res.json();
   } catch {
-    $('#list').innerHTML = `<p class="empty">Impossible de charger les sorties. Vérifie ta connexion et réessaie.</p>`;
-    return;
+    // Les jeux, eux, sont peut-être lisibles : on ne s'arrête que si ce sont les films qu'on voulait voir.
   } finally {
-    agenda.init(data?.items || []);
+    agenda.init(sets.video?.items || []);
   }
   twins = new Map();
-  for (const it of data.items) {
+  for (const it of sets.video?.items || []) {
     const m = /^m(\d+)-/.exec(it.id);
     if (m) (twins.get(m[1]) || twins.set(m[1], []).get(m[1])).push(it);
   }
-  renderFilters();
-  render();
   renderCalendar();
+  await showWorld();
+}
+
+// Le fichier des jeux, une fois par visite ; un échec est oublié, la fois suivante réessaie.
+let gamesLoading = null;
+function loadGames() {
+  return (gamesLoading ||= fetch(WORLDS.games.file)
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+    .then(d => { sets.games = d; if (view === 'cal') renderCalendar(); })
+    .catch(e => { gamesLoading = null; throw e; }));
+}
+
+// Affiche l'univers choisi, en chargeant ses données au besoin.
+async function showWorld() {
+  const w = world;
+  data = sets[w];
+  renderFilters();
+  if (!data && w === 'games') {
+    stream.innerHTML = '<p class="empty">Chargement des jeux…</p>';
+    await loadGames().catch(() => {});
+    if (world !== w) return; // on est reparti entre-temps
+    data = sets[w];
+    renderFilters();
+  }
+  if (data) { render(); return; }
+  $('#today').hidden = true;
+  stream.innerHTML = `<p class="empty">Impossible de charger les ${WORLDS[w].many}. Vérifie ta connexion et réessaie.</p>`;
+}
+function setWorld(w) {
+  if (w === world) return;
+  world = w;
+  save(K_WORLD, w);
+  filters = savedFilters(w);
+  for (const q of $$('.q')) q.value = '';
+  clearTimeout(searchTimer);
+  open = null;
+  genresOpen = false;
+  genreKey = '';
+  showWorld();
 }
 
 // Test : « France » coché, on cache les séries dont rien ne dit qu'elles sortent en France (notFr, voir build-data).
 const K_FRONLY = 'sorties.frOnly';
 let frOnly = load(K_FRONLY, false);
-const shownItems = () => (data?.items || []).filter(it => !frOnly || !it.notFr);
+const shownItems = () => (isTbd() ? data?.soon : data?.items || [])?.filter(it => !frOnly || !it.notFr) || [];
+const calendarItems = () => datedItems().filter(it => !frOnly || !it.notFr);
 
 // Un seul fil, du plus ancien au plus récent (l'ordre du fichier) : ni période ni « Quand » à choisir.
 // La liste s'ouvre sur aujourd'hui, descend vers l'avenir au défilement et remonte vers le passé sur demande.
@@ -83,8 +140,8 @@ function visibleItems(over) {
   const f = over ? { ...filters, ...over } : filters;
   const q = fold(f.q.trim());
   return shownItems().filter(it =>
-    (f.type === 'all' || it.kind === f.type) &&
-    (!f.platforms.length || f.platforms.includes(it.platform)) &&
+    (world === 'games' || f.type === 'all' || it.kind === f.type) &&
+    (!f.platforms.length || (it.platforms || [it.platform]).some(p => f.platforms.includes(p))) &&
     (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
     (!f.onlyAdded || agenda.has(it.id)) &&
     (!q || fold(it.title).includes(q) || fold(it.original).includes(q))
@@ -105,14 +162,19 @@ let genresOpen = false;
 let genreKey = '';
 let shownGenres = new Set();
 // Sorties ajoutées : une par sortie (les épisodes d'une même saison comptent pour une).
-const addedCount = () => new Set(agenda.all().map(e => e.of || e.id)).size;
+const addedCount = () => new Set(agenda.all().filter(e => (e.kind === 'jeu') === (world === 'games')).map(e => e.of || e.id)).size;
 
 function renderFilters() {
-  for (const el of $$('[data-seg=type]')) setSeg(el, [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'type');
+  const W = WORLDS[world];
+  document.body.dataset.world = world;
+  for (const el of $$('[data-seg=world]')) setSeg(el, [['video', 'Films et séries'], ['games', 'Jeux']], world, 'world');
+  for (const el of $$('[data-seg=type]')) setSeg(el, W.types, filters.type, 'type');
+  $('.f-type .flabel').textContent = world === 'games' ? 'Date de sortie' : 'Type';
   // Plateformes : créées une fois, puis seulement mises à jour (les couleurs passent en douceur).
   for (const el of $$('[data-chips=platforms]')) {
-    if (!el.children.length) el.innerHTML = FILTER_PLATFORMS
+    if (el.dataset.for !== world) el.innerHTML = W.platforms
       .map(p => `<button class="chip" data-platform="${p.key}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
+    el.dataset.for = world;
     for (const b of el.children) b.setAttribute('aria-pressed', String(filters.platforms.includes(b.dataset.platform)));
   }
   setCount($('#platN'), filters.platforms.length || '');
@@ -160,7 +222,7 @@ function renderGenres() {
 
 function setFilters(patch) {
   filters = { ...filters, ...patch };
-  save(K_FILTERS, { ...filters, q: '' });
+  save(WORLDS[world].filters, { ...filters, q: '' });
   renderFilters();
   render();
 }
@@ -176,29 +238,31 @@ function card(it, i = 0) {
   // Mise au calendrier à une autre date que sa sortie, ou épisode par épisode : on le rappelle.
   const elsewhere = entry?.ep ? `${entries.length > 1 ? `${entries.length} dates` : agenda.epRange(entry.ep)} dans ton calendrier`
     : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
-  const meta = [it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
+  const game = it.kind === 'jeu';
+  const meta = [game ? it.label : it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
   const isOpen = open === it.id;
   const twin = twinNote(it);
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
   const now = (it.now || []).filter(n => n !== p.label);
   return `<article class="card${isOpen ? ' open' : ''}" data-id="${esc(it.id)}" style="--d:${Math.min(i, 14)}">
     <button class="main" data-toggle aria-expanded="${isOpen}">
-      ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${it.kind === 'film' ? '🎬' : '📺'}</span>`}
+      ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${kindIcon(it.kind)}</span>`}
       <span class="txt">
-        <span class="tags"><span class="badge" style="--c:${p.color}">${esc(p.label)}</span><span class="when">${esc(it.label)}</span></span>
+        <span class="tags">${game ? it.platforms.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')
+          : `<span class="badge" style="--c:${p.color}">${esc(p.label)}</span><span class="when">${esc(it.label)}</span>`}</span>
         <strong>${esc(it.title)}</strong>
         <span class="meta">${twin ? `<b class="twin">${esc(twin)}</b>${meta ? ' · ' : ''}` : ''}${meta}</span>
       </span>
     </button>
-    <button class="add ${state}" data-add title="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}" aria-label="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}">
+    ${it.period ? '' : `<button class="add ${state}" data-add title="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}" aria-label="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}">
       ${state === 'added' ? ICON_CHECK : ICON_ADD}
-    </button>
+    </button>`}
     ${isOpen ? `<div class="more">
       ${it.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
-      <p>${esc(it.overview || 'Pas encore de résumé.')}</p>
+      ${textHTML(it)}
       ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
       <p class="links">${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>
-      <p class="links"><button class="link" data-adddate>${entry?.ep ? 'Voir les épisodes dans mon calendrier' : entry ? 'Changer la date dans mon calendrier' : agenda.episodeGroups(it).length ? 'Choisir les épisodes à ajouter' : 'Ajouter au calendrier à une autre date'}</button></p>
+      ${it.period ? '' : `<p class="links"><button class="link" data-adddate>${entry?.ep ? 'Voir les épisodes dans mon calendrier' : entry ? 'Changer la date dans mon calendrier' : agenda.episodeGroups(it).length ? 'Choisir les épisodes à ajouter' : 'Ajouter au calendrier à une autre date'}</button></p>`}
     </div>` : ''}
   </article>`;
 }
@@ -235,6 +299,7 @@ function render(keep = false) {
   if (view !== 'list') { listDirty = true; return; }
   listDirty = false;
   const items = visibleItems();
+  if (isTbd()) { renderTbd(items, keep); renderFoot(items.length, 'à dater'); return; }
   const [past, soon] = splitToday(items);
   const want = keep ? Math.max(PAGE, shown) : PAGE;
   const wantPast = keep ? shownPast : 0;
@@ -253,7 +318,7 @@ function render(keep = false) {
   if (!keep) render.timer = setTimeout(() => scroller.classList.remove('anim'), 1200);
   if (!items.length) {
     pending = earlier = [];
-    list.innerHTML = `<p class="empty">${filters.onlyAdded ? 'Aucune sortie ajoutée à l’agenda.' : 'Aucune sortie ne correspond à ces filtres.'}</p>`;
+    list.innerHTML = `<p class="empty">${filters.onlyAdded ? 'Rien d’ajouté à l’agenda.' : 'Rien ne correspond à ces filtres.'}</p>`;
   } else {
     dayCount = new Map();
     for (const it of items) dayCount.set(it.date, (dayCount.get(it.date) || 0) + 1);
@@ -286,16 +351,47 @@ function render(keep = false) {
   // plutôt que sur la réserve : s'il n'y a pas un écran de contenu en dessous, le navigateur rabote la
   // position, et viser la réserve laisserait du vide en haut.
   scroller.scrollTop = (now?.offsetTop ?? 0) + delta;
-  const n = soon.length;
-  for (const c of $$('.ffoot .count')) setCount(c, `${n} sortie${n > 1 ? 's' : ''} à venir`);
+  renderFoot(soon.length, 'à venir');
+}
+
+// Jeux sans date précise : rangés par période (mois, trimestre, année), sans passé ni aujourd'hui. Quelques
+// centaines au plus : dessinés d'un coup, le navigateur saute ceux qui sont hors écran (content-visibility).
+function renderTbd(items, keep) {
+  const top = keep ? keepDelta ?? scroller.scrollTop : 0;
+  keepDelta = null;
+  listDay = today();
+  moreObserver.disconnect();
+  earlierObserver.disconnect();
+  nowObserver.disconnect();
+  $('#today').hidden = true;
+  pending = earlier = [];
+  shown = shownPast = gap = 0;
+  scroller.classList.toggle('anim', !keep);
+  clearTimeout(render.timer);
+  if (!keep) render.timer = setTimeout(() => scroller.classList.remove('anim'), 1200);
+  const groups = new Map();
+  for (const it of items) (groups.get(it.period) || groups.set(it.period, []).get(it.period)).push(it);
+  dayCount = new Map([...groups].map(([p, l]) => [p, l.length]));
+  let k = 0;
+  stream.innerHTML = !items.length ? '<p class="empty">Rien ne correspond à ces filtres.</p>'
+    : '<p class="tbdnote">Ces jeux n’ont pas encore de date précise. Ils passeront dans « Datés » dès qu’elle sera annoncée.</p>'
+      + [...groups].map(([p, l]) => `<section data-day="${esc(p)}"><h2 class="dtitle">${esc(p)} <small>${l.length}</small></h2><div class="cards">${l.map(it => card(it, k++)).join('')}</div></section>`).join('');
+  sizeSections();
+  scroller.scrollTop = top;
+}
+
+// Ce qui entoure la liste : le nombre de résultats et l'âge des données.
+function renderFoot(n, what) {
+  const W = WORLDS[world];
+  for (const c of $$('#filters .ffoot .count')) setCount(c, `${n} ${n > 1 ? W.many : W.one} ${what}`);
   // Le bouton du panneau (téléphone) dit combien de sorties il va montrer.
-  $('#filters .sdone').textContent = n > 1 ? `Voir les ${n} sorties à venir` : n ? 'Voir la sortie à venir' : 'Voir les sorties';
+  $('#filters .sdone').textContent = n > 1 ? `Voir les ${n} ${W.many} ${what}` : `Voir les ${W.many}`;
   const when = new Date(data.generated).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
   $('#updated').textContent = `Mis à jour le ${when}`;
   // La mise à jour de la nuit a échoué plusieurs fois : on le dit plutôt que de montrer une liste périmée sans prévenir.
   const stale = Date.now() - new Date(data.generated) > 2 * 864e5;
   $('#stale').hidden = !stale;
-  if (stale) $('#stale').textContent = `Sorties du ${when}, pas à jour : de nouvelles sorties peuvent manquer.`;
+  if (stale) $('#stale').textContent = `Données du ${when}, pas à jour : de nouvelles sorties peuvent manquer.`;
 }
 
 function more(n = PAGE) {
@@ -520,8 +616,8 @@ function endNote(past) {
 
 function refreshCard(id) {
   const el = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
-  const it = data.items.find(x => x.id === id);
-  if (el && it) el.outerHTML = card(it, +el.style.getPropertyValue('--d') || 0);
+  const it = el && findItem(id);
+  if (it) el.outerHTML = card(it, +el.style.getPropertyValue('--d') || 0);
   renderFilters(); // nombre de sorties ajoutées
 }
 
@@ -639,7 +735,7 @@ async function syncAdded() {
   try {
     await dataReady;
     const { remote, since } = await cal.listAdded({ silent: true });
-    const byId = new Map((data?.items || []).map(it => [it.id, it]));
+    const byId = new Map(datedItems().map(it => [it.id, it]));
     for (const [id, e] of Object.entries(remote)) {
       const it = byId.get(e.of || id);
       if (it) remote[id] = { ...agenda.fromItem(it, e.date), ...e };
@@ -685,7 +781,9 @@ function flush(since, { quiet = false } = {}) {
 
 // Un tour d'envoi ; renvoie true si une entrée a disparu (supprimée dans Google entre-temps).
 async function pushOnce(since) {
-  const byId = new Map((data?.items || []).map(it => [it.id, it]));
+  // Un jeu à envoyer : sa fiche complète la description de l'événement.
+  if (agenda.all().some(e => !e.eventId && e.kind === 'jeu')) await loadGames().catch(() => {});
+  const byId = new Map(datedItems().map(it => [it.id, it]));
   const seasons = new Map();
   const none = new Map();
   const knownFor = e => {
@@ -713,7 +811,7 @@ async function pushOnce(since) {
       if (cur?.eventId === e.eventId && cur.date === e.date) { const { moved, ...rest } = cur; agenda.put(rest); }
     }),
     ...agenda.all().filter(e => !e.eventId).map(e => async () => {
-      const eventId = await cal.addEvent(e, byId.get(e.of || e.id), { known: await knownFor(e), skip: agenda.isDeleted });
+      const eventId = await cal.addEvent(e, await withText(byId.get(e.of || e.id)), { known: await knownFor(e), skip: agenda.isDeleted });
       const cur = agenda.get(e.id);
       if (!cur) { agenda.deleteLater(eventId); again = true; return; } // retiré pendant l'envoi
       if (cur.eventId) { if (cur.eventId !== eventId) { agenda.deleteLater(eventId); again = true; } return; }
@@ -767,7 +865,8 @@ function goToday() {
 document.addEventListener('click', e => {
   const t = e.target.closest('button');
   if (!t) return;
-  if (t.dataset.type) setFilters({ type: t.dataset.type });
+  if (t.dataset.world) setWorld(t.dataset.world);
+  else if (t.dataset.type) setFilters({ type: t.dataset.type });
   else if (t.id === 'today') goToday();
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
@@ -796,7 +895,7 @@ document.addEventListener('click', e => {
     }
   } else if (t.dataset.toggle !== undefined || t.dataset.add !== undefined || t.dataset.adddate !== undefined) {
     const id = t.closest('[data-id]').dataset.id;
-    const it = data.items.find(x => x.id === id);
+    const it = findItem(id);
     if (t.dataset.add !== undefined) onAdd(it);
     else if (t.dataset.adddate !== undefined) {
       const first = agenda.forItem(id);
@@ -844,7 +943,7 @@ function setView(v) {
   page.addEventListener('animationend', function done(e) { if (e.target === page) { page.classList.remove('enter'); page.removeEventListener('animationend', done); } });
   // Retour sur Sorties : le fil est intact, les changements d'agenda l'ont déjà redessiné en arrière-plan.
   // On rétablit seulement la position, au lieu de reconstruire des milliers de cartes pour rien.
-  if (v === 'cal') renderCalendar();
+  if (v === 'cal') { renderCalendar(); loadGames().catch(() => {}); } // la recherche et les fiches couvrent aussi les jeux
   else if (v === 'draw') showDraw();
   else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
   else scroller.scrollTop = ($('#now')?.offsetTop ?? 0) + (keepDelta ?? 0);
@@ -892,7 +991,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#scrim').hidden
 matchMedia('(min-width: 1000px)').addEventListener('change', () => showFilters(false));
 
 initCalendar({
-  items: shownItems,
+  items: calendarItems,
   add: addEntry,
   addEpisodes,
   move: moveEntry,
@@ -908,4 +1007,6 @@ renderAccount();
 cal.preload()?.catch(() => {});
 dataReady = loadData();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+// Après l'affichage de la liste : à l'installation il télécharge de quoi marcher hors ligne (résumés et jeux compris),
+// ce qui ne doit pas ralentir la première ouverture.
+if ('serviceWorker' in navigator) dataReady.finally(() => navigator.serviceWorker.register('sw.js').catch(() => {}));
