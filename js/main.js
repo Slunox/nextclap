@@ -5,7 +5,7 @@ import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, set
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
 import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
-import { initDraw, showDraw } from './draw.js';
+import { initDraw, showDraw, loadCatalog } from './draw.js';
 import { CONFIG } from './config.js';
 
 const $ = sel => document.querySelector(sel);
@@ -40,7 +40,15 @@ let filters = savedFilters(world);
 let data = null; // celui de l'univers affiché
 const isTbd = () => world === 'games' && filters.type === 'tbd';
 // Une sortie, quel que soit son univers (les dates à préciser comprises).
-const findItem = id => [sets.video?.items, sets.games?.items, sets.games?.soon].reduce((r, l) => r || l?.find(x => x.id === id), null);
+const findItem = id => [sets.video?.items, sets.games?.items, sets.games?.soon, library].reduce((r, l) => r || l?.find(x => x.id === id), null);
+// Les titres du Tirage, déjà visibles sur les plateformes : la recherche y regarde aussi. Ils n'ont pas de date de
+// sortie. null : pas encore chargés (ils le sont à la première recherche, ou à l'ouverture du calendrier).
+let library = null;
+const loadLibrary = () => loadCatalog().then(l => {
+  library ||= l.map(it => ({ ...it, platform: it.platforms[0], label: String(it.year || ''), library: true }));
+});
+// Recherche en cours : des résultats rangés en groupes remplacent le fil, à partir de deux lettres.
+const searching = () => fold(filters.q.trim()).length > 1;
 const datedItems = () => [...(sets.video?.items || []), ...(sets.games?.items || [])];
 let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (tirage au sort)
 let open = null; // sortie dépliée
@@ -132,14 +140,19 @@ function setWorld(w) {
 const K_FRONLY = 'sorties.frOnly';
 let frOnly = load(K_FRONLY, false);
 const shownItems = () => (isTbd() ? data?.soon : data?.items || [])?.filter(it => !frOnly || !it.notFr) || [];
-const calendarItems = () => datedItems().filter(it => !frOnly || !it.notFr);
+// Le calendrier, commun à tout : un titre du Tirage qui est aussi dans les sorties n'y est pas répété.
+function calendarItems() {
+  const dated = datedItems().filter(it => !frOnly || !it.notFr);
+  const known = new Set(dated.map(it => it.url));
+  return [...dated, ...(library || []).filter(it => !known.has(it.url) || agenda.has(it.id))];
+}
 
 // Un seul fil, du plus ancien au plus récent (l'ordre du fichier) : ni période ni « Quand » à choisir.
 // La liste s'ouvre sur aujourd'hui, descend vers l'avenir au défilement et remonte vers le passé sur demande.
-function visibleItems(over) {
+function visibleItems(over, from = shownItems()) {
   const f = over ? { ...filters, ...over } : filters;
   const q = fold(f.q.trim());
-  return shownItems().filter(it =>
+  return from.filter(it =>
     (world === 'games' || f.type === 'all' || it.kind === f.type) &&
     (!f.platforms.length || (it.platforms || [it.platform]).some(p => f.platforms.includes(p))) &&
     (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
@@ -149,6 +162,23 @@ function visibleItems(over) {
 }
 
 // Coupe le fil à aujourd'hui : [déjà sorties, à venir].
+// Ce que trouve la recherche, sans sortir de la catégorie affichée : [titre du groupe, sorties]. Les titres qui
+// commencent par les mots cherchés passent devant.
+function searchGroups(over) {
+  const q = fold(filters.q.trim());
+  const starts = it => +fold(it.title).startsWith(q);
+  const find = list => visibleItems(over, list || []);
+  const rank = list => list.sort((a, b) => starts(b) - starts(a)); // tri stable : l'ordre d'avant départage
+  const [past, soon] = splitToday(find((data?.items || []).filter(it => !frOnly || !it.notFr)));
+  const known = new Set([...past, ...soon].map(it => it.url));
+  const out = [['À venir', rank(soon)]];
+  if (world === 'games') out.push(['À préciser', rank(find(data?.soon))]);
+  out.push([world === 'games' ? 'Déjà sortis' : 'Déjà sorties', rank(past.reverse())]);
+  // Un titre du Tirage déjà trouvé dans les sorties n'est pas répété.
+  if (world === 'video') out.push(['À voir sur les plateformes', rank(find(library).filter(it => !known.has(it.url)))]);
+  return out.filter(([, l]) => l.length);
+}
+
 function splitToday(list) {
   const i = list.findIndex(it => it.date >= today());
   return i < 0 ? [list, []] : [list.slice(0, i), list.slice(i)];
@@ -195,7 +225,8 @@ function renderFilters() {
 // Comptés sur les sorties à venir seulement : c'est ce que la liste montre en s'ouvrant.
 function renderGenres() {
   const counts = new Map();
-  for (const it of splitToday(visibleItems({ genres: [] }))[1]) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
+  const counted = searching() ? searchGroups({ genres: [] }).flatMap(([, l]) => l) : splitToday(visibleItems({ genres: [] }))[1];
+  for (const it of counted) for (const g of it.genres) counts.set(g, (counts.get(g) || 0) + 1);
   for (const g of filters.genres) if (!counts.has(g)) counts.set(g, 0);
   const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'));
   const list = genresOpen ? all : all.filter(([g], i) => i < GENRES_SHOWN || filters.genres.includes(g));
@@ -239,7 +270,9 @@ function card(it, i = 0) {
   const elsewhere = entry?.ep ? `${entries.length > 1 ? `${entries.length} dates` : agenda.epRange(entry.ep)} dans ton calendrier`
     : entry && entry.date !== it.date ? `Dans ton calendrier le ${short(entry.date)}` : '';
   const game = it.kind === 'jeu';
-  const meta = [game ? it.label : it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
+  // Les résultats de recherche ne sont pas rangés par jour : la date est sur la carte.
+  const when = !searching() || it.library ? '' : it.period || shortY(it.date);
+  const meta = [when, game ? it.label : it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
   const isOpen = open === it.id;
   const twin = twinNote(it);
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
@@ -249,7 +282,7 @@ function card(it, i = 0) {
       ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${kindIcon(it.kind)}</span>`}
       <span class="txt">
         <span class="tags">${game ? it.platforms.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')
-          : `<span class="badge" style="--c:${p.color}">${esc(p.label)}</span><span class="when">${esc(it.label)}</span>`}</span>
+          : `${(it.library ? it.platforms : [it.platform]).map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')}<span class="when">${esc(it.label)}</span>`}</span>
         <strong>${esc(it.title)}</strong>
         <span class="meta">${twin ? `<b class="twin">${esc(twin)}</b>${meta ? ' · ' : ''}` : ''}${meta}</span>
       </span>
@@ -298,6 +331,7 @@ function render(keep = false) {
   // redessiner et on le fait au retour, quand les mesures ont de nouveau un sens.
   if (view !== 'list') { listDirty = true; return; }
   listDirty = false;
+  if (searching()) { renderSearch(keep); return; }
   const items = visibleItems();
   if (isTbd()) { renderTbd(items, keep); renderFoot(items.length, 'à dater'); return; }
   const [past, soon] = splitToday(items);
@@ -357,6 +391,28 @@ function render(keep = false) {
 // Jeux sans date précise : rangés par période (mois, trimestre, année), sans passé ni aujourd'hui. Quelques
 // centaines au plus : dessinés d'un coup, le navigateur saute ceux qui sont hors écran (content-visibility).
 function renderTbd(items, keep) {
+  const groups = new Map();
+  for (const it of items) (groups.get(it.period) || groups.set(it.period, []).get(it.period)).push(it);
+  renderGroups([...groups], keep, 'Ces jeux n’ont pas encore de date précise. Ils passeront dans « Datés » dès qu’elle sera annoncée.');
+}
+
+// Résultats de la recherche. Au-delà de SEARCH_MAX par groupe, mieux vaut préciser que faire défiler.
+const SEARCH_MAX = 60;
+function renderSearch(keep) {
+  if (world === 'video' && !library) loadLibrary().then(() => { if (searching() && world === 'video') { renderFilters(); render(true); } }, () => {});
+  const groups = searchGroups();
+  const n = groups.reduce((s, [, l]) => s + l.length, 0);
+  const cut = groups.some(([, l]) => l.length > SEARCH_MAX);
+  renderGroups(groups.map(([p, l]) => [p, l.slice(0, SEARCH_MAX), l.length]), keep,
+    cut ? `Beaucoup de résultats : ${SEARCH_MAX} au plus par groupe. Précise ta recherche pour voir les autres.` : '');
+  const text = `${n} résultat${n > 1 ? 's' : ''}`;
+  for (const c of $$('#filters .ffoot .count')) setCount(c, text);
+  $('#filters .sdone').textContent = n > 1 ? `Voir les ${text}` : n ? 'Voir le résultat' : 'Aucun résultat';
+}
+
+// Des groupes titrés, les uns sous les autres : [titre, sorties, nombre total si tout n'est pas montré].
+// Ni passé à remonter, ni bouton « Aujourd'hui ».
+function renderGroups(groups, keep, note) {
   const top = keep ? keepDelta ?? scroller.scrollTop : 0;
   keepDelta = null;
   listDay = today();
@@ -369,13 +425,11 @@ function renderTbd(items, keep) {
   scroller.classList.toggle('anim', !keep);
   clearTimeout(render.timer);
   if (!keep) render.timer = setTimeout(() => scroller.classList.remove('anim'), 1200);
-  const groups = new Map();
-  for (const it of items) (groups.get(it.period) || groups.set(it.period, []).get(it.period)).push(it);
-  dayCount = new Map([...groups].map(([p, l]) => [p, l.length]));
+  dayCount = new Map(groups.map(([p, l]) => [p, l.length]));
   let k = 0;
-  stream.innerHTML = !items.length ? '<p class="empty">Rien ne correspond à ces filtres.</p>'
-    : '<p class="tbdnote">Ces jeux n’ont pas encore de date précise. Ils passeront dans « Datés » dès qu’elle sera annoncée.</p>'
-      + [...groups].map(([p, l]) => `<section data-day="${esc(p)}"><h2 class="dtitle">${esc(p)} <small>${l.length}</small></h2><div class="cards">${l.map(it => card(it, k++)).join('')}</div></section>`).join('');
+  stream.innerHTML = !groups.length ? `<p class="empty">${searching() ? 'Aucun titre trouvé. Vérifie l’orthographe ou les filtres.' : 'Rien ne correspond à ces filtres.'}</p>`
+    : (note ? `<p class="tbdnote">${note}</p>` : '')
+      + groups.map(([p, l, total = l.length]) => `<section data-day="${esc(p)}"><h2 class="dtitle">${esc(p)} <small>${total}</small></h2><div class="cards">${l.map(it => card(it, k++)).join('')}</div></section>`).join('');
   sizeSections();
   scroller.scrollTop = top;
 }
@@ -724,6 +778,7 @@ function onAdd(it) {
   const entries = agenda.forItem(it.id);
   if (entries.length) removeEntries(entries, it.id);
   else if (agenda.episodeGroups(it).length) openDialog({ item: it });
+  else if (!it.date) openDialog({ item: it, date: today() }); // titre du Tirage : pas de date de sortie, on la choisit
   else addEntry(it, it.date);
 }
 
@@ -943,7 +998,7 @@ function setView(v) {
   page.addEventListener('animationend', function done(e) { if (e.target === page) { page.classList.remove('enter'); page.removeEventListener('animationend', done); } });
   // Retour sur Sorties : le fil est intact, les changements d'agenda l'ont déjà redessiné en arrière-plan.
   // On rétablit seulement la position, au lieu de reconstruire des milliers de cartes pour rien.
-  if (v === 'cal') { renderCalendar(); loadGames().catch(() => {}); } // la recherche et les fiches couvrent aussi les jeux
+  if (v === 'cal') { renderCalendar(); loadGames().catch(() => {}); loadLibrary().then(() => { if (view === 'cal') renderCalendar(); }, () => {}); } // sa recherche et ses fiches couvrent aussi les jeux et les titres du Tirage
   else if (v === 'draw') showDraw();
   else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
   else scroller.scrollTop = ($('#now')?.offsetTop ?? 0) + (keepDelta ?? 0);

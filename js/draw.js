@@ -26,15 +26,17 @@ export function initDraw(c) {
   $('#draw').addEventListener('click', onClick);
 }
 
+// Le catalogue, une fois par visite ; il sert aussi à la recherche. Un échec est oublié : la fois suivante réessaie.
+export const loadCatalog = () => (loading ||= fetch('data/catalog.json')
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
+  .then(d => d.items)
+  .catch(e => { loading = null; throw e; }));
+
 // Appelé à chaque ouverture de l'onglet : le catalogue n'est chargé qu'à la première.
 export function showDraw() {
-  if (catalog) return render();
+  if (catalog?.length) return render();
   $('#drawRes').innerHTML = '<p class="empty">Chargement du catalogue…</p>';
-  loading ||= fetch('data/catalog.json')
-    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); })
-    .then(d => { catalog = d.items; })
-    .catch(() => { catalog = []; })
-    .finally(() => { loading = null; render(); });
+  loadCatalog().then(d => { catalog = d; }, () => { catalog = []; }).finally(() => render());
 }
 
 // over : remplace un filtre le temps d'un calcul (les nombres par genre se comptent sans le filtre genres,

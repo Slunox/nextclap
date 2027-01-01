@@ -372,13 +372,13 @@ function renderResults() {
   const t = today();
   const found = ctx.items()
     .filter(it => fold(it.title).includes(q) || fold(it.original).includes(q))
-    .sort((a, b) => (fold(b.title).startsWith(q) - fold(a.title).startsWith(q)) || b.popularity - a.popularity)
+    .sort((a, b) => (fold(b.title).startsWith(q) - fold(a.title).startsWith(q)) || !!b.date - !!a.date || (b.popularity || 0) - (a.popularity || 0))
     .slice(0, 12);
   $('#calres').innerHTML = found.map(it => {
     const es = agenda.forItem(it.id);
     const e = es[0];
     const inCal = !e ? '' : e.ep ? `${es.length > 1 ? `${es.length} dates` : agenda.epRange(e.ep)} dans ton calendrier` : `Dans ton calendrier le ${fmt(SHORT_FMT, e.date)}`;
-    const when = `${it.date < t ? 'Sorti' : 'Sort'} le ${fmt(SHORT_FMT, it.date)}`;
+    const when = it.date && `${it.date < t ? 'Sorti' : 'Sort'} le ${fmt(SHORT_FMT, it.date)}`;
     const meta = [it.label, it.network, when].filter(Boolean).map(esc).join(' · ');
     return `<button class="res" data-item="${esc(it.id)}" draggable="true">
       ${thumb(it)}
