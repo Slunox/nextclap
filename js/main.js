@@ -5,7 +5,8 @@ import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, set
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
 import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
-import { initDraw, showDraw, loadCatalog } from './draw.js';
+import { initDraw, showDraw, loadCatalog, listsChanged, useList } from './draw.js';
+import { initLists, openPicker } from './lists.js';
 import { CONFIG } from './config.js';
 
 const $ = sel => document.querySelector(sel);
@@ -296,6 +297,7 @@ function card(it, i = 0) {
       ${now.length ? `<p class="now">Disponible sur ${now.map(esc).join(', ')}</p>` : ''}
       <p class="links">${it.trailer ? `<a href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a> · ` : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></p>
       ${it.period ? '' : `<p class="links"><button class="link" data-adddate>${entry?.ep ? 'Voir les épisodes dans mon calendrier' : entry ? 'Changer la date dans mon calendrier' : agenda.episodeGroups(it).length ? 'Choisir les épisodes à ajouter' : 'Ajouter au calendrier à une autre date'}</button></p>`}
+      ${game ? '' : '<p class="links"><button class="link" data-tolist>Ajouter à une liste pour le Tirage</button></p>'}
     </div>` : ''}
   </article>`;
 }
@@ -931,6 +933,7 @@ document.addEventListener('click', e => {
   else if (t.id === 'openFilters' || t.dataset.openfilters !== undefined) showFilters(true);
   else if (t.dataset.closefilters !== undefined) showFilters(false);
   else if (t.id === 'reset') { for (const q of $$('.q')) q.value = ''; setFilters({ ...DEFAULT_FILTERS }); }
+  else if (t.dataset.tolist !== undefined) openPicker(findItem(t.closest('[data-id]').dataset.id));
   else if (t.dataset.view) setView(t.dataset.view);
   else if (t.id === 'remind') {
     const on = !cal.remindOn();
@@ -999,7 +1002,7 @@ function setView(v) {
   // Retour sur Sorties : le fil est intact, les changements d'agenda l'ont déjà redessiné en arrière-plan.
   // On rétablit seulement la position, au lieu de reconstruire des milliers de cartes pour rien.
   if (v === 'cal') { renderCalendar(); loadGames().catch(() => {}); loadLibrary().then(() => { if (view === 'cal') renderCalendar(); }, () => {}); } // sa recherche et ses fiches couvrent aussi les jeux et les titres du Tirage
-  else if (v === 'draw') showDraw();
+  else if (v === 'draw') { showDraw(); loadLibrary().catch(() => {}); }
   else if (listDirty || listDay !== today()) render(true); // changement en arrière-plan, ou minuit est passé
   else scroller.scrollTop = ($('#now')?.offsetTop ?? 0) + (keepDelta ?? 0);
 }
@@ -1058,6 +1061,7 @@ initCalendar({
 // Stockage de l'appareil plein : on le dit, au lieu de perdre les ajouts sans rien dire.
 agenda.whenFull(() => toast(cal.apiMode() ? 'Plus de place sur cet appareil : connecte Google Agenda pour garder tes ajouts.' : 'Plus de place sur cet appareil : retire d’anciennes sorties du calendrier.', true));
 initDraw({ add: item => openDialog({ item, date: today() }) });
+initLists({ titles: () => [...(library || []), ...(sets.video?.items || [])], changed: listsChanged, created: useList, toast });
 renderAccount();
 cal.preload()?.catch(() => {});
 dataReady = loadData();

@@ -146,6 +146,11 @@
   <section id="draw" class="layout" hidden>
     <aside class="side fsheet drawf" aria-label="Filtres du tirage">
       <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+      <div class="fgroup">
+        <div class="fhead"><span class="flabel">Mes listes <b id="drawListN"></b></span><button class="link" data-dclear="lists" hidden>Effacer</button></div>
+        <div id="drawLists" role="group" aria-label="Listes où tirer"></div>
+        <button id="drawNewList" class="more-g">＋ Nouvelle liste</button>
+      </div>
       <div class="fgroup"><span class="flabel">Type</span><div id="drawType" class="seg pill" role="group" aria-label="Type"></div></div>
       <div class="fgroup">
         <div class="fhead"><span class="flabel">Années <b id="drawYearN"></b></span><button class="link" data-dclear="decades" hidden>Effacer</button></div>
@@ -195,6 +200,8 @@
   <div id="scrim" hidden></div>
 
   <dialog id="sheet" class="sheet" aria-labelledby="sheetTitle"><div id="sheetBody"></div></dialog>
+
+  <dialog id="ldlg" class="sheet" aria-labelledby="ldlgTitle"><div id="ldlgBody"></div></dialog>
 
   <dialog id="dlg" aria-labelledby="dlgHead">
     <form id="dlgForm">

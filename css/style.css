@@ -800,6 +800,49 @@ button.ep:hover { background: var(--bg3); }
 .sheet .scopel { margin-top: 14px; font-size: 13px; }
 .sheet .scope { display: flex; margin-top: 6px; }
 .sheet .scope button { flex: 1; padding: 8px 11px; font-size: 14px; }
+/* Listes personnelles : dans les filtres du Tirage, et leur fenêtre. */
+#drawLists { display: grid; gap: 6px; }
+#drawLists:empty { display: none; }
+.lline { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.lline .chip { flex: 0 1 auto; min-width: 0; }
+.lline .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lline .link { margin-left: auto; flex: none; font-size: 13px; }
+.pick .facts .chip { height: 30px; font-size: 13px; }
+#ldlgBody { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+#ldlgBody > * { flex-shrink: 0; }
+#ldlgBody p { margin: 0; }
+#ldlgBody .actions { margin-top: 0; justify-content: space-between; }
+#ldlgBody .actions > :only-child { margin-left: auto; }
+#lscroll { flex: 0 1 auto !important; min-height: 120px; overflow: auto; overscroll-behavior: contain; }
+.lhead { display: flex; align-items: center; justify-content: space-between; }
+.lhead h3 { margin: 0; }
+.lwhat { font-weight: 600; }
+#ldlg input {
+  width: 100%; min-width: 0; height: 44px; padding: 0 12px; font: inherit; font-size: 16px; color: var(--fg);
+  background: var(--bg); border: 1px solid var(--line2); border-radius: 10px;
+}
+#ldlg input:focus { border-color: var(--accent); outline: none; }
+.lfield { display: flex; gap: 8px; }
+#ldlgBody .llabel { font-size: 12px; font-weight: 600; }
+#litems .llabel { margin: 8px 0 4px; }
+.lrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.lrow img, .lrow .noimg { width: 34px; height: 51px; flex: none; border-radius: 6px; object-fit: cover; background: var(--bg3); display: grid; place-items: center; }
+.lrow .txt { flex: 1; min-width: 0; display: grid; }
+.lrow .meta { font-size: 13px; color: var(--fg2); }
+.lrow .btn, .lmanual .btn { padding: 6px 12px; font-size: 13px; }
+.lrow .x { width: 44px; height: 44px; flex: none; }
+.lok { font-size: 13px; color: var(--ok); }
+.lmanual { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; font-size: 13px; color: var(--fg2); }
+.lmanual span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
+.lpick {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; margin-bottom: 6px; padding: 8px 12px; text-align: left;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 12px;
+}
+.lpick span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
+.lpick small { color: var(--fg2); }
+.lpick i { width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--line2); border-radius: 6px; font-style: normal; font-size: 14px; color: transparent; }
+.lpick[aria-checked=true] { border-color: var(--accent); }
+.lpick[aria-checked=true] i { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 #dlgOk:disabled { opacity: .5; cursor: default; }
 #dlg { max-height: calc(100% - 32px); overflow: auto; }
 

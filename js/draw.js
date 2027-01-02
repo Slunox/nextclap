@@ -2,6 +2,7 @@
 // (data/catalog.json, préparé chaque nuit). « Déjà vu » le met de côté pour les tirages suivants.
 import { PLATFORMS, PLATFORM } from './platforms.js';
 import { esc, load, save, setSeg } from './util.js';
+import * as lists from './lists.js';
 
 const $ = sel => document.querySelector(sel);
 const K_FILTERS = 'sorties.draw';
@@ -9,7 +10,7 @@ const K_SEEN = 'sorties.seen';
 const POSTER = 'https://image.tmdb.org/t/p/w342';
 const DECADES = [[0, 'Avant 1980'], [1980, 'Années 80'], [1990, 'Années 90'], [2000, 'Années 2000'], [2010, 'Années 2010'], [2020, 'Depuis 2020']];
 const decadeOf = y => (y < 1980 ? 0 : Math.min(2020, Math.floor(y / 10) * 10));
-const DEFAULT = { type: 'all', decades: [], genres: [], platforms: [], good: false };
+const DEFAULT = { lists: [], type: 'all', decades: [], genres: [], platforms: [], good: false };
 
 let ctx = null;
 let catalog = null; // null : pas encore chargé ; [] : chargement impossible
@@ -39,11 +40,30 @@ export function showDraw() {
   loadCatalog().then(d => { catalog = d; }, () => { catalog = []; }).finally(() => render());
 }
 
+// Les listes choisies qui existent encore.
+const chosen = () => filters.lists.map(lists.get).filter(Boolean);
+// Où piocher : tout le catalogue, ou les titres des listes choisies, réunis sans doublon. Un titre du catalogue est
+// pris là (résumé, plateformes du jour) ; les autres, tels qu'ils ont été copiés dans la liste.
+function source() {
+  const on = chosen();
+  if (!on.length) return catalog;
+  const byId = new Map(catalog.map(it => [it.id, it]));
+  return [...new Map(on.flatMap(l => l.items).map(x => [x.id, byId.get(x.id) || x])).values()];
+}
+const inPool = it => pool().some(x => x.id === it.id);
+
+// Les listes ont changé (titre ajouté ou retiré, liste supprimée…).
+export function listsChanged() {
+  if (filters.lists.some(id => !lists.get(id))) setFilters({ lists: filters.lists.filter(lists.get) });
+  else { if (pick && catalog && !inPool(pick)) pick = null; render(); }
+}
+export const useList = id => setFilters({ lists: [id] });
+
 // over : remplace un filtre le temps d'un calcul (les nombres par genre se comptent sans le filtre genres,
 // sinon chaque pastille afficherait le total de sa propre sélection).
 function pool(over) {
   const f = over ? { ...filters, ...over } : filters;
-  return catalog.filter(it =>
+  return source().filter(it =>
     (f.type === 'all' || it.kind === f.type) &&
     (!f.decades.length || f.decades.includes(decadeOf(it.year))) &&
     (!f.genres.length || it.genres.some(g => f.genres.includes(g))) &&
@@ -56,11 +76,13 @@ function render(animate) {
   setSeg($('#drawType'), [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'dtype');
   $('#drawYears').innerHTML = DECADES
     .map(([v, l]) => `<button class="chip" data-decade="${v}" aria-pressed="${filters.decades.includes(v)}">${l}</button>`).join('');
+  $('#drawLists').innerHTML = lists.all().map(l => `<div class="lline"><button class="chip" data-duse="${esc(l.id)}" aria-pressed="${filters.lists.includes(l.id)}"><span>${esc(l.name)}</span><small>${l.items.length}</small></button><button class="link" data-dedit="${esc(l.id)}" aria-label="Modifier la liste ${esc(l.name)}">Modifier</button></div>`).join('');
   renderGenres();
-  $('#drawPlats').innerHTML = PLATFORMS.filter(p => catalog.some(it => it.platforms.includes(p.key)))
+  const from = source();
+  $('#drawPlats').innerHTML = PLATFORMS.filter(p => filters.platforms.includes(p.key) || from.some(it => it.platforms.includes(p.key)))
     .map(p => `<button class="chip" data-dplat="${p.key}" aria-pressed="${filters.platforms.includes(p.key)}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
   // Combien chaque groupe restreint, et par où l'annuler.
-  for (const [id, key] of [['#drawYearN', 'decades'], ['#drawGenreN', 'genres'], ['#drawPlatN', 'platforms']]) {
+  for (const [id, key] of [['#drawListN', 'lists'], ['#drawYearN', 'decades'], ['#drawGenreN', 'genres'], ['#drawPlatN', 'platforms']]) {
     $(id).textContent = filters[key].length || '';
     $(`[data-dclear="${key}"]`).hidden = !filters[key].length;
   }
@@ -107,9 +129,10 @@ function renderGenres() {
 
 // Téléphone : le bouton des filtres et ce qui est choisi, en une ligne.
 function renderSummary() {
-  const n = (filters.type !== 'all') + filters.decades.length + filters.genres.length + filters.platforms.length + filters.good;
+  const n = filters.lists.length + (filters.type !== 'all') + filters.decades.length + filters.genres.length + filters.platforms.length + filters.good;
   const list = (vals, label) => vals.length ? [vals.slice(0, 2).map(label).join(', ') + (vals.length > 2 ? ` +${vals.length - 2}` : '')] : [];
   const parts = [
+    ...list(filters.lists, id => lists.get(id)?.name || ''),
     ...(filters.type !== 'all' ? [filters.type === 'film' ? 'Films' : 'Séries'] : []),
     ...list(filters.genres, g => g),
     ...list(filters.platforms, k => PLATFORM[k].label),
@@ -132,10 +155,11 @@ const ghost = text => `<article class="pick ghost"><span class="noimg">🎲</spa
 
 function renderPick(animate) {
   const res = $('#drawRes');
-  if (!catalog.length) { res.innerHTML = '<p class="empty">Impossible de charger le catalogue. Vérifie ta connexion et réessaie.</p>'; return; }
+  if (!catalog.length && !chosen().length) { res.innerHTML = '<p class="empty">Impossible de charger le catalogue. Vérifie ta connexion et réessaie.</p>'; return; }
   if (!pick) {
     res.innerHTML = pool().some(it => !seen.has(it.id))
       ? ghost('Choisis tes filtres, puis tire au sort.')
+      : !source().length ? ghost('Cette liste est vide : touche « Modifier » pour y ajouter des titres.')
       : ghost('Plus rien à tirer avec ces filtres : élargis-les, ou oublie les déjà vus.');
     return;
   }
@@ -146,11 +170,11 @@ function renderPick(animate) {
     <div class="txt">
       <span class="kicker">Ce soir, on regarde</span>
       <h2>${esc(it.title)}</h2>
-      <div class="facts"><span>${facts}</span>${it.vote ? `<span class="star">★ ${String(it.vote).replace('.', ',')}</span>` : ''}</div>
+      <div class="facts"><span>${facts}</span>${it.vote ? `<span class="star">★ ${String(it.vote).replace('.', ',')}</span>` : ''}<button class="chip" data-dlist>＋ Liste</button></div>
       <span class="genres">${it.genres.map(esc).join(' · ')}</span>
       <p class="ov">${esc(it.overview || 'Pas de résumé.')}</p>
-      <div class="plats">Inclus dans ${it.platforms.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')}
-        · <a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a></div>
+      <div class="plats">${!it.platforms.length ? '' : catalog.includes(it) ? 'Inclus dans' : 'Sortie :'} ${it.platforms.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')}
+        ${it.url ? `${it.platforms.length ? '· ' : ''}<a href="${esc(it.url)}" target="_blank" rel="noopener">Voir la fiche</a>` : ''}</div>
     </div>
   </article>`;
 }
@@ -176,7 +200,7 @@ function setFilters(patch) {
   filters = { ...filters, ...patch };
   save(K_FILTERS, filters);
   // Le titre tiré ne correspond plus aux filtres : on l'enlève.
-  if (pick && !pool().includes(pick)) pick = null;
+  if (pick && catalog && !inPool(pick)) pick = null;
   render();
 }
 const toggle = (list, v) => list.includes(v) ? list.filter(x => x !== v) : [...list, v];
@@ -185,7 +209,11 @@ function onClick(e) {
   const t = e.target.closest('button');
   if (!t) return;
   const d = t.dataset;
-  if (d.dtype) setFilters({ type: d.dtype });
+  if (d.duse) setFilters({ lists: toggle(filters.lists, d.duse) });
+  else if (d.dedit) lists.openEditor(d.dedit);
+  else if (t.id === 'drawNewList') lists.openNew();
+  else if (d.dlist !== undefined) lists.openPicker(pick);
+  else if (d.dtype) setFilters({ type: d.dtype });
   else if (d.decade !== undefined) setFilters({ decades: toggle(filters.decades, +d.decade) });
   else if (d.dgenre) setFilters({ genres: toggle(filters.genres, d.dgenre) });
   else if (d.dplat) setFilters({ platforms: toggle(filters.platforms, d.dplat) });
@@ -207,7 +235,7 @@ function onClick(e) {
   } else if (d.dcal !== undefined) {
     const it = pick;
     ctx.add({
-      id: it.id, kind: it.kind, title: it.title, platform: it.platforms[0], poster: it.poster,
+      id: it.id, kind: it.kind, title: it.title, platform: it.platforms[0] || 'other', poster: it.poster,
       label: it.kind === 'film' ? 'Film' : 'Série', genres: it.genres, overview: it.overview, url: it.url,
     });
   }
