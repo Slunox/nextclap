@@ -3,9 +3,10 @@
 // les glissant sur un autre jour.
 //
 // Ne fait pas les ajouts elle-même : elle appelle les actions de main.js (ctx), qui s'occupent aussi de Google.
-import { PLATFORMS, GAME, platInfo, kindIcon } from './platforms.js';
+import { PLATFORMS, FILTER_PLATFORMS, GAME, platInfo, kindIcon } from './platforms.js';
+import { setMenu, setSummary, openSearch, closeSearch } from './bar.js';
 import { textHTML } from './texts.js';
-import { esc, today, addDays, daysBetween, fold, load, save, setSeg } from './util.js';
+import { closeOutside, esc, today, addDays, daysBetween, fold, load, save, setSeg } from './util.js';
 import * as agenda from './agenda.js';
 
 const $ = sel => document.querySelector(sel);
@@ -26,6 +27,54 @@ let selected = today(); // jour choisi ; en mode semaine, la semaine qui le cont
 // redevient le mois (le jour choisi est déjà détaillé dans la colonne, ou sous le mois sur téléphone).
 const K_MODE = 'sorties.calMode';
 let mode = load(K_MODE, 'month') === 'week' ? 'week' : 'month';
+// Filtres du calendrier, mémorisés. Ils ne changent que l'affichage : rien n'est retiré du calendrier.
+const K_CALF = 'sorties.calFilters';
+const NO_FILTER = { type: 'all', platforms: [], genres: [] };
+const TYPES = [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries'], ['jeu', 'Jeux']];
+let calf = { ...NO_FILTER, ...load(K_CALF, {}) };
+const filtered = () => calf.type !== 'all' || calf.platforms.length > 0 || calf.genres.length > 0;
+const shown = e => (calf.type === 'all' || e.kind === calf.type)
+  && (!calf.platforms.length || calf.platforms.includes(platInfo(e.platform).key))
+  && (!calf.genres.length || !!itemOf(e)?.genres?.some(g => calf.genres.includes(g)));
+const entries = () => (filtered() ? agenda.all().filter(shown) : agenda.all());
+const onDay = d => (filtered() ? agenda.onDay(d).filter(shown) : agenda.onDay(d));
+const days = () => (filtered() ? [...new Set(entries().map(e => e.date))].sort() : agenda.days());
+function setCalf(patch) {
+  calf = { ...calf, ...patch };
+  save(K_CALF, calf);
+  scrolledTo = null; // la liste a changé : le jour choisi revient en haut
+  renderView();
+}
+const flip = (list, v) => (list.includes(v) ? list.filter(x => x !== v) : [...list, v]);
+
+function renderCalFilters() {
+  setSeg($('#calType'), TYPES, calf.type, 'ctype');
+  $('#calPlats').innerHTML = FILTER_PLATFORMS.map(p => `<button class="chip" data-cplat="${p.key}" aria-pressed="${calf.platforms.includes(p.key)}" style="--c:${p.color}"><i></i>${esc(p.label)}</button>`).join('');
+  // Les genres de ce qui est au calendrier, les plus fréquents d'abord.
+  const n = new Map(calf.genres.map(g => [g, 0]));
+  for (const e of agenda.all()) for (const g of itemOf(e)?.genres || []) n.set(g, (n.get(g) || 0) + 1);
+  $('#calGenres').innerHTML = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'fr'))
+    .map(([g, k]) => `<button class="chip" data-cgenre="${esc(g)}" aria-pressed="${calf.genres.includes(g)}">${esc(g)}<small>${k}</small></button>`).join('')
+    || '<p class="hint">Les genres de tes sorties apparaîtront ici.</p>';
+  for (const [id, key] of [['#calPlatN', 'platforms'], ['#calGenreN', 'genres']]) {
+    $(id).textContent = calf[key].length || '';
+    $(`[data-cclear="${key}"]`).hidden = !calf[key].length;
+  }
+  const type = calf.type === 'all' ? [] : [TYPES.find(([k]) => k === calf.type)[1]];
+  const plats = calf.platforms.map(k => platInfo(k).label);
+  setMenu('ctype', 'Type', type);
+  setMenu('cplats', 'Plateformes', plats);
+  setMenu('cgenres', 'Genres', calf.genres);
+  const total = agenda.all().length, here = entries().length;
+  $('#calEmpty').hidden = total > 0;
+  const text = k => `${k} sortie${k > 1 ? 's' : ''}`;
+  setSummary('cal', 'Mon calendrier', [...type, ...plats, ...calf.genres], total ? text(total) : 'Encore vide');
+  $('#calFilters .count').textContent = text(here);
+  $('#calReset').disabled = !filtered();
+  // Une sortie qu'on vient d'ajouter peut être cachée par un filtre oublié : on le dit.
+  $('#calHidden').hidden = here === total;
+  $('#calHidden span').textContent = `${text(total - here)} masquée${total - here > 1 ? 's' : ''} par les filtres`;
+}
 const monday = d => addDays(d, -((new Date(d + 'T12:00:00').getDay() + 6) % 7));
 // Sorties d'un jour : par titre, les épisodes d'une même série dans l'ordre.
 const byTitle = (a, b) => a.title.localeCompare(b.title, 'fr') || (a.ep?.[0] || 0) - (b.ep?.[0] || 0);
@@ -76,6 +125,7 @@ export function renderCalendar() {
 // Tout sauf les résultats de recherche.
 function renderView() {
   setSeg($('#calMode'), [['month', 'Mois'], ['week', 'Semaine']], mode, 'mode');
+  renderCalFilters();
   const isMonth = mode === 'month';
   $('#cal').classList.toggle('month', isMonth);
   $('#grid').hidden = !isMonth;
@@ -119,7 +169,7 @@ function renderGrid() {
   const start = addDays(first, -weekday);
   const t = today();
   const byDay = new Map();
-  for (const e of agenda.all()) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
+  for (const e of entries()) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
   const cells = [];
   for (let i = 0; i < 42; i++) {
     const d = addDays(start, i);
@@ -137,12 +187,12 @@ function renderGrid() {
 
 // ---------- Jour choisi ----------
 function renderDay() {
-  const list = agenda.onDay(selected).sort(byTitle);
+  const list = onDay(selected).sort(byTitle);
   const t = today();
   $('#calDay').textContent = cap(fmt(DAY_FMT, selected)) + (selected === t ? ' · aujourd’hui' : '');
   $('#calDayN').textContent = list.length ? `${list.length} sortie${list.length > 1 ? 's' : ''}` : '';
   $('#calList').innerHTML = list.length ? list.map(e => row(e, false)).join('')
-    : `<p class="hint">Rien ce jour-là. Cherche une sortie ci-dessus pour l’ajouter${matchMedia('(pointer: fine)').matches ? ', ou glisse-la sur un jour' : ''}.</p>`;
+    : `<p class="hint">Rien ce jour-là.</p>`;
 }
 
 // ---------- Semaine : les 7 jours, avec leurs sorties ----------
@@ -153,7 +203,7 @@ function renderPeriod() {
   const sameMonth = a.slice(0, 7) === b.slice(0, 7);
   $('#month').textContent = `${sameMonth ? +a.slice(8) : fmt(SHORT_FMT, a)} – ${fmt(SHORT_FMT, b)} ${b.slice(0, 4)}`;
   $('#period').innerHTML = days.map(d => {
-    const list = agenda.onDay(d).sort(byTitle);
+    const list = onDay(d).sort(byTitle);
     // La date en tête d'un jour le choisit.
     return `<section class="pday dropzone${d === t ? ' today' : ''}${d === selected ? ' sel' : ''}" data-date="${d}">
       <div class="phead" data-goday="${d}" role="button" tabindex="0" aria-label="${esc(cap(fmt(DAY_FMT, d)))}"><small>${esc(fmt(WD_FMT, d).replace('.', ''))}</small><b>${+d.slice(8)}</b></div>
@@ -175,7 +225,7 @@ function renderStrip() {
   const t = today();
   const start = addDays(monday(selected), -7);
   const byDay = new Map();
-  for (const e of agenda.all()) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
+  for (const e of entries()) byDay.set(e.date, [...(byDay.get(e.date) || []), e]);
   el.innerHTML = Array.from({ length: 28 }, (_, i) => {
     const d = addDays(start, i);
     const list = byDay.get(d) || [];
@@ -230,22 +280,22 @@ let range = null; // { from, to, for : jour choisi }
 function renderNext() {
   const t = today();
   if (range?.for !== selected) range = { for: selected, before: BEFORE, after: AFTER };
-  const all = agenda.days();
+  const all = days();
   // Jours pris de part et d'autre du jour choisi, jusqu'à avoir assez de sorties.
   let i = all.findIndex(d => d >= selected);
   if (i < 0) i = all.length;
   let lo = i, n = 0;
-  while (lo > 0 && n < range.before) n += agenda.onDay(all[--lo]).length;
+  while (lo > 0 && n < range.before) n += onDay(all[--lo]).length;
   let hi = i; n = 0;
-  while (hi < all.length && n < range.after) n += agenda.onDay(all[hi++]).length;
+  while (hi < all.length && n < range.after) n += onDay(all[hi++]).length;
   range.from = lo < i ? all[lo] : selected;
   range.to = hi > i ? all[hi - 1] : selected;
-  const days = [...new Set([...all.slice(lo, hi), selected, ...(t >= range.from && t <= range.to ? [t] : [])])].sort();
+  const around = [...new Set([...all.slice(lo, hi), selected, ...(t >= range.from && t <= range.to ? [t] : [])])].sort();
   const before = lo, after = all.length - hi;
   const el = $('#calNext');
   const keepTop = el.scrollHeight - el.scrollTop; // pour « Voir avant » : la liste ne saute pas
-  el.innerHTML = (before ? `<button class="agmore" data-agmore="-1">↑ Voir avant le ${esc(fmt(SHORT_FMT, range.from))} · ${before} jour${before > 1 ? 's' : ''}</button>` : '') + days.map(d => {
-    const list = agenda.onDay(d).sort(byTitle);
+  el.innerHTML = '<h2 class="agtitle">À venir</h2>' + (before ? `<button class="agmore" data-agmore="-1">↑ Voir avant le ${esc(fmt(SHORT_FMT, range.from))} · ${before} jour${before > 1 ? 's' : ''}</button>` : '') + around.map(d => {
+    const list = onDay(d).sort(byTitle);
     const cls = ['agday', d < t && 'past', d === t && 'today', d === selected && 'sel', !list.length && 'none'].filter(Boolean).join(' ');
     return `<section class="${cls}" data-day="${d}">
       <h3 data-pick="${d}" role="button" tabindex="0"><span>${esc(cap(fmt(DAY_FMT, d)))}${d.slice(0, 4) !== t.slice(0, 4) ? ' ' + d.slice(0, 4) : ''}</span>${d === t ? '<em>Aujourd’hui</em>' : ''}<small>${list.length || ''}</small></h3>
@@ -320,8 +370,9 @@ export function openSheet(id, scope = 'one') {
 
 function setupSheet() {
   const sheet = $('#sheet');
+  closeOutside(sheet);
   sheet.addEventListener('click', e => {
-    if (e.target === sheet || e.target.closest('[data-close]')) return sheet.close();
+    if (e.target.closest('[data-close]')) return sheet.close();
     const move = e.target.closest('[data-move]');
     const rm = e.target.closest('[data-remove]');
     const scope = e.target.closest('[data-scope]');
@@ -393,6 +444,17 @@ function renderResults() {
 // ---------- Clics ----------
 function onClick(e) {
   const t = e.target;
+  if (t.closest('#calAdd')) return openSearch($('#cal .fline'));
+  const f = t.closest('#calFilters button, [data-creset]');
+  if (f) {
+    const d = f.dataset;
+    if (d.ctype) setCalf({ type: d.ctype });
+    else if (d.cplat) setCalf({ platforms: flip(calf.platforms, d.cplat) });
+    else if (d.cgenre) setCalf({ genres: flip(calf.genres, d.cgenre) });
+    else if (d.cclear) setCalf({ [d.cclear]: [] });
+    else if (f.id === 'calReset' || d.creset !== undefined) setCalf({ ...NO_FILTER });
+    return;
+  }
   if (t.closest('#prevMonth')) return shift(-1);
   if (t.closest('#nextMonth')) return shift(1);
   if (t.closest('#todayMonth')) { select(today()); return enter($(mode === 'month' ? '#grid' : '#period')); }
@@ -417,6 +479,7 @@ function onClick(e) {
   if (res) {
     showResults(false);
     const it = ctx.items().find(x => x.id === res.dataset.item);
+    closeSearch($('#cal .fline')); // téléphone : le calendrier revient sous la fenêtre d'ajout
     // Une saison diffusée en plusieurs fois s'ajoute aux dates de ses épisodes ; le reste, au jour choisi.
     return openDialog({ item: it, date: agenda.episodeGroups(it).length && !agenda.get(it.id) ? undefined : selected });
   }
@@ -629,7 +692,7 @@ function setupDialog() {
   });
   $('#dlgCancel').addEventListener('click', () => dlg.close());
   // Clic sur le fond : ferme.
-  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); });
+  closeOutside(dlg);
   $('#dlgForm').addEventListener('submit', e => {
     e.preventDefault();
     const date = $('#dlgDate').value;

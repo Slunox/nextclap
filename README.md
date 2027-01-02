@@ -36,6 +36,7 @@ js/calendar.js           Google Agenda : connexion, agenda dédié, ajout et ret
 js/agenda.js             Calendrier de l'appli : sorties ajoutées et leur date, synchro avec Google
 js/calview.js            Vue « Mon calendrier » : mois, recherche, glisser-déposer, fenêtre d'ajout
 js/draw.js               Vue « Tirage » : filtres, tirage au sort, déjà vus
+js/bar.js                Barre de filtres des trois vues : menus, résumé et recherche sur téléphone
 js/lists.js              Listes personnelles où tirer au sort (gardées sur l'appareil)
 js/config.js             Réglages : identifiant OAuth Google, adresse du Worker, nom de l'agenda
 js/texts.js              Résumés, chargés à l'ouverture d'une fiche

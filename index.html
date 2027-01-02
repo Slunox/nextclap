@@ -24,7 +24,7 @@
         <button data-view="draw" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="9" cy="9" r="1.3" class="fill"/><circle cx="15" cy="15" r="1.3" class="fill"/><circle cx="15" cy="9" r="1.3" class="fill"/><circle cx="9" cy="15" r="1.3" class="fill"/></svg><span>Tirage</span></button>
       </nav>
-      <div class="acct"><button id="account" class="account" hidden></button></div>
+      <div class="acct"><button id="account" class="account" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 9.5v-2A2.5 2.5 0 0 0 17 5H6a2.5 2.5 0 0 0-2.5 2.5v10A2.5 2.5 0 0 0 6 20h3M3.5 9.5h16M7.5 3v4M15.5 3v4"/><path d="M12.3 16.2a4.4 4.4 0 0 1 8-1.7M20.8 12v2.8H18M21 17.8a4.4 4.4 0 0 1-8 1.7M12.5 22v-2.8h2.8"/><path class="okmark" d="m6.3 14 1.5 1.5 2.5-2.7"/></svg><span></span></button></div>
     </div>
   </header>
 
@@ -32,56 +32,58 @@
 
   <!-- ---------- Sorties ---------- -->
   <section id="sorties" class="layout">
-    <aside id="filters" class="side fsheet" aria-label="Filtres">
-      <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
-      <div class="seg pill f-world" data-seg="world" role="group" aria-label="Films et séries, ou jeux"></div>
-      <label class="search f-search">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
-      </label>
-      <button id="onlyAdded" class="switchcard" role="switch" aria-checked="false">
-        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>
-        <span class="lbl"><strong>Seulement mon agenda</strong><small id="addedCount"></small></span>
-        <span class="sw" aria-hidden="true"></span>
-      </button>
-      <div class="fgroup f-type"><span class="flabel">Type</span><div class="seg pill" data-seg="type" role="group" aria-label="Type"></div></div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Plateformes <b id="platN"></b></span><button class="link" data-clear="platforms" hidden>Effacer</button></div>
-        <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
+    <div class="fline">
+      <div class="sum" data-sum="list">
+        <button class="summain" data-openfilters><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span><strong></strong><small></small></span></button>
+        <button class="iconbtn" data-opensearch aria-label="Rechercher"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
       </div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Genres <b id="genreN"></b></span><button class="link" data-clear="genres" hidden>Effacer</button></div>
-        <div id="genres" class="chips" role="group" aria-label="Genres"></div>
-        <button id="moreGenres" class="more-g" aria-expanded="false"></button>
-      </div>
-      <div class="ffoot">
-        <button id="reset" class="link">Tout réinitialiser</button>
-        <span class="count"></span>
-      </div>
-      <label class="frtest" title="Test : cache les séries qui ne sortent pas en France"><input id="frOnly" type="checkbox"> Test : France seulement</label>
-      <button class="btn primary sdone" data-closefilters>Voir les sorties</button>
-    </aside>
-
-    <div class="content">
-      <!-- Enfant direct de .content : une barre collante ne tient que dans les limites de son parent,
-           et .mtools ne fait que la hauteur des filtres. -->
-      <div class="seg pill mworld" data-seg="world" role="group" aria-label="Films et séries, ou jeux"></div>
-      <div class="mrow">
+      <aside id="filters" class="side fsheet" aria-label="Filtres">
+        <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+        <div class="seg pill f-world" data-seg="world" role="group" aria-label="Films et séries, ou jeux"></div>
+        <div class="fm f-type" data-fm="type">
+          <button class="drop" data-menu aria-expanded="false"><span>Type</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <span class="flabel">Type</span>
+            <div class="seg pill" data-seg="type" role="group" aria-label="Type"></div>
+            <label class="frtest" title="Test : cache les séries qui ne sortent pas en France"><input id="frOnly" type="checkbox"> Test : France seulement</label>
+          </div>
+        </div>
+        <div class="fm" data-fm="plats">
+          <button class="drop" data-menu aria-expanded="false"><span>Plateformes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Plateformes <b id="platN"></b></span><button class="link" data-clear="platforms" hidden>Effacer</button></div>
+            <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
+          </div>
+        </div>
+        <div class="fm" data-fm="genres">
+          <button class="drop" data-menu aria-expanded="false"><span>Genres</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Genres <b id="genreN"></b></span><button class="link" data-clear="genres" hidden>Effacer</button></div>
+            <div id="genres" class="chips" role="group" aria-label="Genres"></div>
+            <button id="moreGenres" class="more-g" aria-expanded="false"></button>
+          </div>
+        </div>
+        <button id="onlyAdded" class="switchcard" role="switch" aria-checked="false">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M9 15l2 2 4-4"/></svg></span>
+          <span class="lbl"><strong>Mon agenda</strong><small id="addedCount"></small></span>
+          <span class="sw" aria-hidden="true"></span>
+        </button>
+        <div class="ffoot">
+          <button id="reset" class="link">Réinitialiser</button>
+          <span class="count"></span>
+        </div>
+        <button class="btn primary sdone" data-closefilters>Voir les sorties</button>
+      </aside>
+      <div class="fsearch">
         <label class="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input class="q" type="search" placeholder="Rechercher un titre" autocomplete="off" aria-label="Rechercher un titre">
         </label>
-        <button id="openFilters" class="iconbtn" aria-label="Filtres">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
-          <b id="filterN" hidden></b>
-        </button>
+        <button class="iconbtn" data-closesearch aria-label="Fermer la recherche">×</button>
       </div>
-      <!-- Type et plateformes sur une seule ligne qui défile : une rangée de moins au-dessus du fil. -->
-      <div class="mtools scroll">
-        <div class="seg pill" data-seg="type" role="group" aria-label="Type"></div>
-        <span class="msep" aria-hidden="true"></span>
-        <div class="chips" data-chips="platforms" role="group" aria-label="Plateformes"></div>
-      </div>
+    </div>
+
+    <div class="content">
       <!-- La liste est son propre espace de défilement : c'est ce qui laisse de la place au-dessus
            d'aujourd'hui pour remonter dans le passé, sans emporter l'en-tête ni les filtres.
            Un repère vide (#now) y marque la charnière entre le passé et aujourd'hui. -->
@@ -102,6 +104,57 @@
 
   <!-- ---------- Mon calendrier ---------- -->
   <main id="cal" hidden>
+    <div class="fline">
+      <div class="sum" data-sum="cal">
+        <button class="summain" data-openfilters><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span><strong></strong><small></small></span></button>
+        <button class="iconbtn" data-opensearch aria-label="Rechercher"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+      </div>
+      <aside id="calFilters" class="side fsheet" aria-label="Filtres du calendrier">
+        <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+        <div class="fm" data-fm="ctype">
+          <button class="drop" data-menu aria-expanded="false"><span>Type</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <span class="flabel">Type</span>
+            <div id="calType" class="seg pill" role="group" aria-label="Type"></div>
+          </div>
+        </div>
+        <div class="fm" data-fm="cplats">
+          <button class="drop" data-menu aria-expanded="false"><span>Plateformes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Plateformes <b id="calPlatN"></b></span><button class="link" data-cclear="platforms" hidden>Effacer</button></div>
+            <div id="calPlats" class="chips" role="group" aria-label="Plateformes"></div>
+          </div>
+        </div>
+        <div class="fm" data-fm="cgenres">
+          <button class="drop" data-menu aria-expanded="false"><span>Genres</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Genres <b id="calGenreN"></b></span><button class="link" data-cclear="genres" hidden>Effacer</button></div>
+            <div id="calGenres" class="chips" role="group" aria-label="Genres"></div>
+          </div>
+        </div>
+        <div class="ffoot">
+          <button id="calReset" class="link">Réinitialiser</button>
+          <span class="count"></span>
+        </div>
+        <button class="btn primary sdone" data-closefilters>Voir le calendrier</button>
+      </aside>
+      <div class="fsearch">
+        <div class="calsearch">
+          <label class="search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <input id="calq" type="search" placeholder="Ajouter un film, une série, un jeu" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
+          </label>
+          <div id="calres" class="results"></div>
+        </div>
+        <button class="iconbtn" data-closesearch aria-label="Fermer la recherche">×</button>
+      </div>
+    </div>
+    <section id="calEmpty" class="calempty" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg>
+      <h2>Ton calendrier est vide</h2>
+      <p>Ajoute les sorties que tu attends : elles s’afficheront ici, au bon jour.</p>
+      <div><button class="btn primary" data-view="list">Voir les sorties</button><button id="calAdd" class="btn">Ajouter un titre</button></div>
+    </section>
     <div class="caltop">
       <div class="calnav">
         <button id="prevMonth" class="nav" aria-label="Précédent">‹</button>
@@ -114,16 +167,10 @@
       </div>
     </div>
     <div class="calbody">
-      <aside class="calside">
-        <div class="calsearch">
-          <label class="search">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            <input id="calq" type="search" placeholder="Film, série ou jeu à ajouter" autocomplete="off" aria-label="Chercher une sortie à ajouter au calendrier">
-          </label>
-          <div id="calres" class="results"></div>
-        </div>
+      <aside class="calside" aria-label="Sorties de mon calendrier">
+        <p id="calHidden" class="calhidden" hidden><span></span><button class="link" data-creset>Tout afficher</button></p>
         <div id="calNext" class="nextlist"></div>
-        <p id="syncNote" class="sync" hidden></p>
+        <p id="syncNote" class="sync" hidden><span></span><button class="link" data-connect>Connecter</button></p>
         <button id="remind" class="switchcard remind" role="switch" aria-checked="false" hidden>
           <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/></svg></span>
           <span class="lbl"><strong>Me prévenir la veille</strong><small>Notification Google Agenda à 18 h</small></span>
@@ -144,42 +191,63 @@
 
   <!-- ---------- Tirage ---------- -->
   <section id="draw" class="layout" hidden>
-    <aside class="side fsheet drawf" aria-label="Filtres du tirage">
-      <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Mes listes <b id="drawListN"></b></span><button class="link" data-dclear="lists" hidden>Effacer</button></div>
-        <div id="drawLists" role="group" aria-label="Listes où tirer"></div>
-        <button id="drawNewList" class="more-g">＋ Nouvelle liste</button>
+    <div class="fline">
+      <div class="sum" data-sum="draw">
+        <button class="summain" data-openfilters><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg><span><strong></strong><small></small></span></button>
+        
       </div>
-      <div class="fgroup"><span class="flabel">Type</span><div id="drawType" class="seg pill" role="group" aria-label="Type"></div></div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Années <b id="drawYearN"></b></span><button class="link" data-dclear="decades" hidden>Effacer</button></div>
-        <div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div>
-      </div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Genres <b id="drawGenreN"></b></span><button class="link" data-dclear="genres" hidden>Effacer</button></div>
-        <div id="drawGenres" class="chips" role="group" aria-label="Genres"></div>
-        <button id="drawMoreGenres" class="more-g" aria-expanded="false"></button>
-      </div>
-      <div class="fgroup">
-        <div class="fhead"><span class="flabel">Plateformes <b id="drawPlatN"></b></span><button class="link" data-dclear="platforms" hidden>Effacer</button></div>
-        <div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div>
-      </div>
-      <button id="drawGood" class="switchcard" role="switch" aria-checked="false">
-        <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.7l5.4-.8z"/></svg></span>
-        <span class="lbl"><strong>Seulement les bien notés</strong><small id="drawGoodN">7/10 et plus</small></span>
-        <span class="sw" aria-hidden="true"></span>
-      </button>
-      <div class="ffoot">
-        <button id="drawReset" class="link">Tout réinitialiser</button>
-        <span class="count"></span>
-      </div>
-      <button class="btn primary sdone" data-closefilters>Voir le tirage</button>
-    </aside>
+      <aside class="side fsheet drawf" aria-label="Filtres du tirage">
+        <div class="shandle"><span></span><h2>Filtres</h2><button class="x" data-closefilters aria-label="Fermer">×</button></div>
+        <div class="fm" data-fm="dlists">
+          <button class="drop" data-menu aria-expanded="false"><span>Mes listes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Mes listes <b id="drawListN"></b></span><button class="link" data-dclear="lists" hidden>Effacer</button></div>
+            <div id="drawLists" role="group" aria-label="Listes où tirer"></div>
+            <button id="drawNewList" class="newlist"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Nouvelle liste</span></button>
+          </div>
+        </div>
+        <div class="fm" data-fm="dtype">
+          <button class="drop" data-menu aria-expanded="false"><span>Type</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <span class="flabel">Type</span>
+            <div id="drawType" class="seg pill" role="group" aria-label="Type"></div>
+          </div>
+        </div>
+        <div class="fm" data-fm="dyears">
+          <button class="drop" data-menu aria-expanded="false"><span>Années</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Années <b id="drawYearN"></b></span><button class="link" data-dclear="decades" hidden>Effacer</button></div>
+            <div id="drawYears" class="chips" role="group" aria-label="Années de sortie"></div>
+          </div>
+        </div>
+        <div class="fm" data-fm="dgenres">
+          <button class="drop" data-menu aria-expanded="false"><span>Genres</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Genres <b id="drawGenreN"></b></span><button class="link" data-dclear="genres" hidden>Effacer</button></div>
+            <div id="drawGenres" class="chips" role="group" aria-label="Genres"></div>
+            <button id="drawMoreGenres" class="more-g" aria-expanded="false"></button>
+          </div>
+        </div>
+        <div class="fm" data-fm="dplats">
+          <button class="drop" data-menu aria-expanded="false"><span>Plateformes</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg></button>
+          <div class="fpanel fgroup">
+            <div class="fhead"><span class="flabel">Plateformes <b id="drawPlatN"></b></span><button class="link" data-dclear="platforms" hidden>Effacer</button></div>
+            <div id="drawPlats" class="chips" role="group" aria-label="Plateformes"></div>
+          </div>
+        </div>
+        <button id="drawGood" class="switchcard" role="switch" aria-checked="false">
+          <span class="ico"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 4 2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.6-4.8 2.6.9-5.4L4.2 9.7l5.4-.8z"/></svg></span>
+          <span class="lbl"><strong>Bien notés</strong><small id="drawGoodN">7/10 et plus</small></span>
+          <span class="sw" aria-hidden="true"></span>
+        </button>
+        <div class="ffoot">
+          <button id="drawReset" class="link">Réinitialiser</button>
+          <span class="count"></span>
+        </div>
+        <button class="btn primary sdone" data-closefilters>Voir le tirage</button>
+      </aside>
+    </div>
     <div class="content">
-      <div class="mtools">
-        <div id="drawSummary" class="chips scroll"></div>
-      </div>
       <div class="drawhead">
         <h1>Qu’est-ce qu’on regarde ce soir&nbsp;?</h1>
         <span id="drawCount" class="count"></span>

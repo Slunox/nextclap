@@ -119,6 +119,8 @@ h1, h2, h3 { font-family: var(--display); }
   padding: 7px 14px; font-size: 13px; white-space: nowrap;
 }
 .account::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--fg2); }
+.account svg { display: none; width: 25px; height: 25px; stroke-width: 1.7; }
+.account:not(.on) .okmark { display: none; }
 .account.on::before { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
 
 .tabs { position: relative; display: flex; gap: 4px; padding: 4px; background: var(--bg2); border: 1px solid var(--line); border-radius: 999px; }
@@ -157,13 +159,19 @@ h1, h2, h3 { font-family: var(--display); }
   .tabs::before { top: 0; bottom: auto; height: 3px; width: 28px; left: calc(var(--x, 0px) + var(--w, 0px) / 2 - 14px); border-radius: 0 0 3px 3px; }
   .tabs button[aria-pressed=true] svg { animation: pop .35s ease; }
   .tabs svg { display: block; }
-  .account { padding: 7px 12px; font-size: 12px; }
+  /* Une icône suffit : calendrier et flèches de synchro, en vert et coché une fois connecté. */
+  .account { position: relative; width: 44px; height: 44px; padding: 0; justify-content: center; border-radius: 12px; color: var(--fg3); }
+  .account span { display: none; }
+  .account svg { display: block; }
+  .account::before { position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; box-shadow: 0 0 0 2px var(--bg); background: var(--accent); }
+  .account.on { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
+  .account.on::before { display: none; }
 }
 
 /* ---------- Mise en page commune : filtres à gauche, contenu à droite ---------- */
 /* Le pied de page n'est plus là-dedans : il est maintenant dans le fil, qui porte déjà ces marges. */
 .layout, #cal, .stale { max-width: 1272px; margin-left: auto; margin-right: auto; padding-left: 16px; padding-right: 16px; }
-.layout { padding-top: 28px; padding-bottom: 24px; }
+.layout { padding-top: 28px; }
 .content { min-width: 0; display: flex; flex-direction: column; gap: 22px; }
 
 /* ---------- Les trois vues tiennent l'écran et défilent chez elles ----------
@@ -179,11 +187,21 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
   height: calc(100dvh - var(--head) - var(--nav) - env(safe-area-inset-top));
 }
 #cal { overflow-y: auto; overscroll-behavior: contain; }
-/* height plutôt que flex : .layout est une grille sur grand écran et un bloc ailleurs, et un sélecteur
-   d'identifiant l'emporterait sur .layout aux deux tailles si on y touchait au display. */
-.layout .content { height: 100%; min-height: 0; }
+/* La barre de filtres garde sa hauteur, le contenu prend le reste et défile chez lui. */
+.layout .content { flex: 1; min-height: 0; }
 #draw .content { overflow-y: auto; overscroll-behavior: contain; }
 #list { flex: 1; min-height: 0; overflow-y: auto; position: relative; }
+#draw .content { padding-bottom: 24px; }
+/* Le contenu s'arrête au même bord que la barre de filtres : à la souris, la barre de défilement (10 px) se loge
+   dans la marge de droite ; sur téléphone, on la cache. */
+@media (min-width: 700px) and (hover: hover) {
+  #list, #draw .content { margin-right: -16px; padding-right: 6px; scrollbar-gutter: stable; }
+  #cal { padding-right: 6px; scrollbar-gutter: stable; }
+}
+@media (max-width: 699px) {
+  #list, #cal, #draw .content { scrollbar-width: none; }
+  :is(#list, #cal, #draw .content)::-webkit-scrollbar { display: none; }
+}
 /* La réserve : la place qu'occupera le passé pas encore dessiné. Elle rend exactement ce que chaque
    morceau prend, donc la hauteur totale ne bouge pas et rien ne se décale — sur tous les navigateurs. */
 .earlier { display: block; }
@@ -220,19 +238,47 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 /* La colonne défile quand elle dépasse l'écran : ses blocs gardent leur taille au lieu d'être écrasés. */
 .side > *, .calside > * { flex-shrink: 0; }
 .calside > .nextlist { flex-shrink: 1; }
+/* Barre de filtres (js/bar.js). Ordinateur : les menus en ligne, chacun ouvre sa fenêtre dessous. */
+.layout { display: flex; flex-direction: column; }
+.fline { flex: none; }
+.drop, .fsearch [data-closesearch] { display: none; }
 @media (min-width: 1000px) {
-  /* Les deux vues en .layout sont des cadres de hauteur fixe : la colonne les remplit et défile chez elle,
-     plus besoin de la coller. */
-  .layout { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: stretch; }
-  .side {
-    height: 100%; overflow: auto; overscroll-behavior: contain;
-    /* Fine barre de défilement, sa place toujours gardée (scrollbar-gutter) : quand elle apparaît ou disparaît
-       (les genres changent), la colonne garde sa largeur. */
-    scrollbar-gutter: stable;
-    padding: 0 6px 8px 0; margin-right: -14px;
+  .layout { padding-top: 0; }
+  .fline { position: relative; z-index: 16; display: flex; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+  .side { flex: 1; min-width: 0; flex-flow: row wrap; align-items: center; gap: 8px; }
+  .sum, .shandle, .sdone { display: none !important; }
+  .side .f-world { width: 236px; margin-right: 4px; padding: 3px; }
+  .fm { position: relative; }
+  .drop, .side .switchcard {
+    display: inline-flex; align-items: center; gap: 7px; width: auto; height: 38px; padding: 0 12px; white-space: nowrap;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--bg2); color: var(--fg); font-size: 14px; font-weight: 500;
+    transition: border-color .2s, background .2s, color .2s;
   }
-  .mtools, .mrow, .mworld, .shandle, .sdone { display: none !important; }
-  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .drop:hover, .drop[aria-expanded=true] { border-color: var(--fg2); }
+  .drop span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; }
+  .drop svg { width: 12px; height: 12px; flex: none; stroke-width: 2.6; opacity: .7; transition: transform .2s; }
+  .drop[aria-expanded=true] svg { transform: rotate(180deg); }
+  .fm.on .drop { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .fpanel {
+    display: none !important; position: absolute; top: calc(100% + 8px); left: 0; width: 380px; max-height: calc(100dvh - 170px); overflow: auto; overscroll-behavior: contain;
+    padding: 14px; border: 1px solid var(--line2); border-radius: 14px; background: var(--bg2); box-shadow: 0 18px 44px rgba(0, 0, 0, .45);
+  }
+  .fm.open .fpanel { display: flex !important; animation: up .16s ease; }
+  .fpanel .seg.pill, .fpanel .lline { background: var(--bg); }
+  .fpanel .chip { height: 32px; font-size: 13px; }
+  .side .switchcard .ico, .side .switchcard small { display: none; }
+  .side .switchcard strong { font-size: 14px; font-weight: 500; }
+  .side .switchcard .sw { width: 32px; height: 18px; }
+  .side .switchcard .sw::after { top: 2px; left: 2px; width: 14px; height: 14px; }
+  .side .switchcard[aria-checked=true] { border-color: var(--ok-line); background: var(--ok-soft); }
+  .side .switchcard[aria-checked=true] .sw::after { transform: translateX(14px); }
+  .side .ffoot { flex: 1; gap: 12px; min-width: max-content; margin-left: 4px; }
+  .side .ffoot .link:disabled { display: none; }
+  .side .ffoot .count { margin-left: auto; }
+  .drawf .count { display: none; } /* déjà à côté du titre */
+  .fsearch { flex: none; width: 236px; }
+  .fsearch .search { height: 38px; border-radius: 10px; }
+  .fsearch .search input { font-size: 14px; }
 }
 
 /* Recherche */
@@ -254,12 +300,7 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 .fhead .link[hidden] { display: inline !important; visibility: hidden; opacity: 0; transform: translateX(6px); }
 .flabel { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--fg2); }
 .flabel b { color: var(--accent); margin-left: 2px; }
-.ffoot { display: flex; justify-content: space-between; align-items: center; padding-top: 14px; border-top: 1px solid var(--line); }
-/* Ordinateur : le nombre de résultats reste visible en bas de la colonne, même quand elle défile. */
-@media (min-width: 1000px) {
-  .side .ffoot { position: sticky; bottom: 0; z-index: 2; background: var(--bg); padding: 12px 0; margin-top: auto; }
-  .side .ffoot .count { font-size: 14px; font-weight: 700; color: var(--fg); }
-}
+.ffoot { display: flex; justify-content: space-between; align-items: center; }
 .ffoot .link:disabled { color: var(--fg2); opacity: .5; cursor: default; text-decoration: none; }
 .frtest { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg2); cursor: pointer; }
 [data-world=games] .frtest { display: none; }
@@ -340,17 +381,6 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 .iconbtn b { position: absolute; top: -5px; right: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: var(--accent-fg); font-size: 11px; display: grid; place-items: center; animation: pop .3s ease; }
 
 /* ---------- Téléphone et tablette : les filtres dans un panneau qui monte du bas ---------- */
-.mtools { display: flex; flex-direction: column; gap: 12px; }
-/* Sorties : type et plateformes partagent une seule ligne qui défile à l'horizontale, une rangée de moins
-   au-dessus du fil. (Le Tirage a aussi un .mtools, avec son propre résumé : on ne le touche pas.) */
-#sorties .mtools { flex-direction: row; align-items: center; gap: 10px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
-#sorties .mtools::-webkit-scrollbar { display: none; }
-#sorties .mtools > * { flex: none; }
-#sorties .mtools > .chips { flex-wrap: nowrap; }
-.msep { width: 1px; height: 22px; background: var(--line2); }
-.mrow { display: flex; gap: 8px; }
-.mrow .search { flex: 1; }
-
 /* La recherche et les filtres sont hors du cadre qui défile : ils tiennent d'eux-mêmes, sans position: sticky. */
 @media (max-width: 999px) { #sorties .content { gap: 12px; } }
 #scrim { position: fixed; inset: 0; z-index: 40; background: rgba(5, 6, 10, .7); animation: fade .25s ease; }
@@ -369,9 +399,28 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
   .shandle span { grid-column: 1 / -1; justify-self: center; width: 40px; height: 5px; border-radius: 3px; background: var(--line2); margin-bottom: 6px; }
   .shandle h2 { margin: 0; font-size: 20px; }
   .shandle .x { width: 44px; height: 44px; margin-right: -10px; border: 0; background: none; color: var(--fg2); font-size: 26px; }
-  .fsheet .f-search, .fsheet .f-type, .fsheet .f-world { display: none; }
   .sdone { position: sticky; bottom: 0; height: 48px; box-shadow: 0 -12px 20px var(--bg2); }
-  .side .ffoot { border-top: 0; padding-top: 0; }
+  .fline { margin-bottom: 12px; }
+  /* Une seule barre : le résumé des filtres et la loupe, ou la recherche à leur place. */
+  .sum { display: flex; gap: 8px; }
+  .summain {
+    flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; height: 52px; padding: 0 16px; text-align: left;
+    border: 1px solid var(--line); border-radius: 16px; background: var(--bg2); color: var(--fg);
+  }
+  .summain svg { width: 18px; height: 18px; flex: none; color: var(--accent); }
+  .summain span { display: grid; min-width: 0; }
+  .summain :is(strong, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .summain strong { font-size: 14px; }
+  .summain small { font-size: 12px; color: var(--fg2); }
+  .sum.on .summain { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+  .sum.on .summain small { color: var(--accent); }
+  .fline .iconbtn { width: 52px; height: 52px; border-radius: 16px; color: var(--fg); font-size: 24px; }
+  .fsearch { display: none; gap: 8px; }
+  .fsearch > :first-child { flex: 1; min-width: 0; }
+  .fsearch .search { height: 52px; border-radius: 16px; }
+  .fsearch [data-closesearch] { display: grid; }
+  .searching .sum { display: none; }
+  .searching .fsearch { display: flex; }
 }
 
 /* Surtitre (tirage au sort) */
@@ -380,7 +429,7 @@ body { height: 100vh; height: 100dvh; overflow: hidden; }
 /* ---------- Liste ---------- */
 main { padding-bottom: 24px; }
 #list { padding-bottom: 0; }
-#list > section + section { margin-top: 22px; }
+#stream > section + section { margin-top: 24px; }
 h2.dtitle { display: flex; align-items: baseline; gap: 8px; margin: 0 0 10px; font-family: inherit; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--fg2); }
 h2.dtitle small { font-size: 13px; color: var(--accent); }
 /* Le jour qu'on lit reste en haut du cadre : c'est lui qui dit où on en est dans le fil, maintenant que
@@ -448,6 +497,57 @@ h2.dtitle {
 .add.added { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
 .add.added svg { animation: pop .35s ease; }
 
+.dbig, .rowgo, .card .lab { display: none; }
+/* Fenêtre étroite : sans le compteur, la barre tient sur une ligne. */
+@media (min-width: 1000px) and (max-width: 1180px) { #filters .ffoot .count { display: none; } }
+/* ---------- Ordinateur : une rangée d'affiches par jour ----------
+   La date en grand à gauche, les affiches sur une ligne qui défile sur le côté. Affiche et textes ont une hauteur
+   fixe : toutes les journées font la même, et le fil ne bouge pas quand le navigateur les dessine.
+   Recherche et jeux à préciser (.flat) : les mêmes affiches, à la ligne. */
+@media (min-width: 1000px) {
+  #stream { --pw: 150px; --ph: 225px; --ch: 307px; }
+  #stream > section:not(.flat) {
+    position: relative; display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 0 16px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line);
+  }
+  #stream > section:not(.flat) > .dtitle { align-self: start; display: block; margin: 0; padding: 0; }
+  .dline { display: none; }
+  .dbig { display: grid; }
+  .dbig span { font-size: 12px; color: var(--fg2); }
+  .dbig b { font: 800 46px/1.05 var(--display); letter-spacing: -.03em; color: var(--fg); }
+  .dbig small { margin-top: 8px; text-transform: none; letter-spacing: 0; font-weight: 400; color: var(--fg2) !important; }
+  .dtitle.now :is(b, .dbig span) { color: var(--accent); }
+  #stream section:not(.flat) .cards { display: flex; gap: 14px; height: calc(var(--ch) + 14px); overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
+  #stream .flat .cards { grid-template-columns: repeat(auto-fill, var(--pw)); justify-content: space-between; gap: 18px 14px; }
+  #stream .card { position: relative; flex: none; display: block; width: var(--pw); height: var(--ch); border: 0; border-radius: 0; background: none; overflow: visible; }
+  #stream .card:hover { transform: none; }
+  #stream .card .main { display: block; width: var(--pw); padding: 0; }
+  #stream .card :is(img, .noimg) { display: block; width: var(--pw); height: var(--ph); border-radius: 12px; transition: filter .2s; }
+  #stream .card .noimg { display: grid; font-size: 40px; }
+  #stream .card .main:hover :is(img, .noimg) { filter: brightness(1.12); }
+  #stream .card .txt { display: block; height: 74px; margin-top: 8px; overflow: hidden; }
+  #stream .card strong { font-size: 14px; }
+  #stream .card .meta { margin-top: 2px; font-size: 12.5px; line-height: 1.35; }
+  #stream .card .lab { display: inline; }
+  #stream .card .tags { position: absolute; left: 7px; top: 7px; max-width: calc(var(--pw) - 14px); display: flex; flex-wrap: wrap; gap: 4px; }
+  #stream .card .tags .when { display: none; }
+  #stream .card .add { position: absolute; left: calc(var(--pw) - 47px); top: calc(var(--ph) - 47px); width: 40px; height: 40px; margin: 0; background: color-mix(in srgb, var(--bg) 88%, transparent); }
+  #stream .card .add.added { background: var(--ok-soft); }
+  /* Fiche ouverte : elle s'élargit dans la rangée, le résumé à côté de l'affiche. */
+  #stream .card.open { width: 540px; border-radius: 14px; background: var(--bg2); box-shadow: 0 0 0 1px var(--line2) inset; }
+  #stream .flat .card.open { width: auto; grid-column: span 3; }
+  #stream .card.open :is(strong, .meta) { padding-left: 10px; }
+  #stream .card .more { position: absolute; left: var(--pw); right: 0; top: 0; bottom: 0; padding: 10px 16px; overflow-y: auto; }
+  .rowgo {
+    position: absolute; top: 90px; z-index: 3; width: 44px; height: 44px; place-items: center; padding: 0 0 3px;
+    border: 1px solid var(--line2); border-radius: 50%; background: var(--bg2); font-size: 24px; line-height: 1; box-shadow: 0 8px 22px rgba(0, 0, 0, .45);
+  }
+  .rowgo:hover { border-color: var(--accent); color: var(--accent); }
+  .rowgo.prev { left: 128px; }
+  .rowgo.next { right: 4px; }
+  section.canprev:hover .prev, section.cannext:hover .next { display: grid; }
+}
+
 .more { grid-column: 1 / -1; padding: 0 16px 14px; font-size: 14px; color: var(--fg2); animation: fade .25s ease; }
 .more p { margin: 6px 0 0; max-width: 760px; }
 .more .orig { font-style: italic; }
@@ -479,11 +579,14 @@ footer p { margin: 10px 0 0; }
 @media (min-width: 1000px) {
   /* Comme l'onglet Sorties : la colonne (recherche en haut, puis l'agenda) sur toute la hauteur, à gauche ;
      au-dessus du calendrier, « Aujourd'hui », les flèches et le mois, toujours à la même place, le mode à droite. */
-  #cal:not([hidden]) { display: grid; grid-template-columns: 280px minmax(0, 1fr); column-gap: 32px; row-gap: 18px; padding-top: 28px; }
+  #cal:not([hidden]) { display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 32px; row-gap: 18px; padding-top: 0; }
+  #cal .fline { grid-column: 1 / -1; grid-row: 1; margin-bottom: 0; }
+  #cal .fsearch { width: 290px; }
+  .calsearch .results { left: auto; right: 0; }
   .calbody { display: contents; }
-  .calside { grid-column: 1; grid-row: 1 / 3; }
-  .calmain { grid-column: 2; grid-row: 2; }
-  .caltop { grid-column: 2; grid-row: 1; margin: 0; display: flex; gap: 10px; }
+  .calside { grid-column: 1; grid-row: 2 / 4; }
+  .calmain { grid-column: 2; grid-row: 3; }
+  .caltop { grid-column: 2; grid-row: 2; margin: 0; display: flex; gap: 10px; }
   .caltop .btn { order: 1; }
   .calnav { order: 2; }
   .caltop h1 { order: 3; flex: 1; margin: 0 0 0 8px; font-size: 26px; }
@@ -498,13 +601,16 @@ footer p { margin: 10px 0 0; }
 @media (max-width: 999px) {
   /* Téléphone : recherche, jours, calendrier, puis les prochaines sorties. */
   .calside { display: contents; }
-  .calsearch { order: 1; }
+  #cal { padding-top: 14px; }
+  .calhidden { order: 1; }
   .calmain { order: 2; display: flex; flex-direction: column; gap: 12px; }
   .nextlist { order: 3; }
   .sync { order: 4; }
   .remind { order: 5; }
   #cal:not(.month) .nextlist { display: none; }
-  .agday.past, .agday.none:not(.today), .agmore[data-agmore="-1"] { display: none; }
+  /* Le jour choisi est déjà détaillé sous le calendrier : ici, seulement la suite. */
+  .agday.past, .agday.none, .agday.sel, .agmore[data-agmore="-1"] { display: none; }
+  .nextlist:has(.agday:not(.past, .none, .sel)) .agtitle { display: block; }
 }
 @media (max-width: 699px) {
   .caltop { flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
@@ -517,9 +623,13 @@ footer p { margin: 10px 0 0; }
 }
 .sync { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px; border-radius: 12px; font-size: 13px; background: var(--bg2); border: 1px solid var(--line); color: var(--fg2); }
 .sync.on { background: var(--ok-soft); border-color: var(--ok-line); color: var(--fg3); }
+.sync span { flex: 1 1 150px; }
+.sync { flex-wrap: wrap; }
+.sync .link { flex: none; margin-left: auto; }
 .sync::before { content: "↻"; color: var(--fg2); font-size: 16px; font-weight: 700; }
 .sync.on::before { color: var(--ok); }
 
+.calhidden { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 12px; background: var(--accent-soft); font-size: 13px; }
 .calsearch { position: relative; }
 /* Résultats par-dessus le calendrier, sans le pousser vers le bas. Refermés par un clic ailleurs, Échap ou un choix. */
 .results {
@@ -617,6 +727,19 @@ footer p { margin: 10px 0 0; }
 /* Liste des sorties du calendrier (à venir, jour choisi) */
 /* Colonne de gauche : un jour par bloc, son titre reste collé en haut pendant le défilement. */
 .nextlist { position: relative; display: flex; flex-direction: column; gap: 14px; }
+.nextlist .agtitle { display: none; margin: 8px 0 -4px; font-size: 16px; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--fg); }
+/* Rien au calendrier : on dit quoi faire. Téléphone : au-dessus du mois ; ordinateur : dans la colonne. */
+.calempty { padding: 24px 18px; text-align: center; border: 1px dashed var(--line2); border-radius: 16px; background: var(--bg2); }
+.calempty svg { width: 34px; height: 34px; color: var(--accent); }
+.calempty h2 { margin: 8px 0 4px; font-size: 17px; }
+.calempty p { margin: 0 auto; max-width: 340px; font-size: 14px; color: var(--fg2); }
+.calempty div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
+@media (max-width: 999px) { .calempty { margin-bottom: 16px; } }
+@media (min-width: 1000px) {
+  .calempty { grid-column: 1; grid-row: 2 / 4; align-self: start; }
+  .calempty .btn { width: 100%; }
+  .calempty:not([hidden]) ~ .calbody .nextlist { visibility: hidden; }
+}
 .agday { display: grid; gap: 8px; scroll-margin-top: 0; }
 .agday h3 {
   position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 4px 0 6px;
@@ -803,17 +926,40 @@ button.ep:hover { background: var(--bg3); }
 /* Listes personnelles : dans les filtres du Tirage, et leur fenêtre. */
 #drawLists { display: grid; gap: 6px; }
 #drawLists:empty { display: none; }
-.lline { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.lline .chip { flex: 0 1 auto; min-width: 0; }
-.lline .chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lline .link { margin-left: auto; flex: none; font-size: 13px; }
+/* Une ligne par liste : la case et le nom pour la choisir, le crayon pour la modifier. */
+.lline {
+  display: flex; align-items: stretch; min-width: 0; height: 44px; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--bg2); transition: background .2s, border-color .2s;
+}
+.fsheet .lline { background: var(--bg); }
+.lline:hover { border-color: var(--line2); }
+.lline:has([aria-pressed=true]) { border-color: var(--accent); background: var(--accent-soft); }
+.lline button { border: 0; background: none; color: var(--fg); }
+.lline :focus-visible { outline-offset: -3px; border-radius: 11px; }
+.luse { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 12px; text-align: left; font-size: 14px; line-height: 20px; }
+.luse i {
+  width: 18px; height: 18px; flex: none; display: grid; place-items: center; border: 1px solid var(--line2); border-radius: 5px;
+  font-size: 12px; line-height: 1; font-style: normal; font-weight: 700; color: transparent;
+}
+.luse[aria-pressed=true] i { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.luse span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.luse small { flex: none; font-size: 12px; line-height: 20px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+.lline .ledit { width: 44px; flex: none; display: grid; place-items: center; color: var(--fg2); }
+.lline .ledit.del { width: 38px; margin-left: -8px; }
+.ledit:hover { color: var(--accent); }
+.lline .del:hover { color: var(--err); }
+.ledit svg { width: 16px; height: 16px; }
 .pick .facts .chip { height: 30px; font-size: 13px; }
 #ldlgBody { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
 #ldlgBody > * { flex-shrink: 0; }
 #ldlgBody p { margin: 0; }
 #ldlgBody .actions { margin-top: 0; justify-content: space-between; }
 #ldlgBody .actions > :only-child { margin-left: auto; }
-#lscroll { flex: 0 1 auto !important; min-height: 120px; overflow: auto; overscroll-behavior: contain; }
+#lscroll { flex: 0 1 auto !important; min-height: 120px; overflow: auto; scrollbar-gutter: stable; padding-right: 8px; overscroll-behavior: contain; }
+/* Liste ouverte : hauteur fixe. Chercher, ajouter ou retirer un titre ne change que ce qui défile au milieu. */
+#ldlg:has(#lrename) { height: min(680px, 88dvh); }
+#ldlg:has(#lrename) #ldlgBody { flex: 1; }
+#ldlg:has(#lrename) #lscroll { flex: 1 1 0 !important; }
 .lhead { display: flex; align-items: center; justify-content: space-between; }
 .lhead h3 { margin: 0; }
 .lwhat { font-weight: 600; }
@@ -831,7 +977,16 @@ button.ep:hover { background: var(--bg3); }
 .lrow .meta { font-size: 13px; color: var(--fg2); }
 .lrow .btn, .lmanual .btn { padding: 6px 12px; font-size: 13px; }
 .lrow .x { width: 44px; height: 44px; flex: none; }
-.lok { font-size: 13px; color: var(--ok); }
+/* « Ajouter » et « Ajouté » : même bouton, même largeur, rien ne bouge au clic. */
+.lrow .ltog { flex: none; min-width: 92px; padding: 6px 8px; text-align: center; }
+.lrow .ltog[aria-pressed=true] { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
+.newlist {
+  display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 44px;
+  border: 1px dashed var(--line2); border-radius: 12px; background: none; color: var(--fg3); font-size: 14px; font-weight: 600;
+  transition: background .2s, border-color .2s, color .2s;
+}
+.newlist svg { width: 16px; height: 16px; stroke-width: 2.4; color: var(--accent); }
+.newlist:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
 .lmanual { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 0; font-size: 13px; color: var(--fg2); }
 .lmanual span { flex: 1 1 180px; min-width: 0; overflow-wrap: anywhere; }
 .lpick {
@@ -856,6 +1011,16 @@ button.ep:hover { background: var(--bg3); }
 }
 /* Hauteur fixe sur ordinateur (affiche + marges) : les boutons dessous restent à la même place d'un tirage à l'autre. */
 .pick { min-height: 422px; }
+/* L'affiche tirée, floutée, fait le décor ; un voile de la couleur du fond garde le texte lisible. */
+.pick:not(.ghost) { position: relative; overflow: hidden; isolation: isolate; }
+.pbg { position: absolute; inset: -40px; z-index: -2; background: center 30% / cover; filter: blur(28px) saturate(1.3); }
+.pick:not(.ghost)::before { content: ""; position: absolute; inset: 0; z-index: -1; background: color-mix(in srgb, var(--bg) 66%, transparent); }
+.pick:has(.pbg) > img { box-shadow: 0 18px 44px rgba(0, 0, 0, .45); }
+.pick:has(.pbg) :is(.genres, .plats, .ov) { color: var(--fg3); }
+@media (prefers-color-scheme: light) {
+  .pick:not(.ghost)::before { background: color-mix(in srgb, var(--bg) 84%, transparent); }
+  .pick:has(.pbg) :is(.kicker, a) { color: #6F5300; }
+}
 .pick .ov { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
 .pick.ghost { border-style: dashed; }
 .pick.ghost .noimg { font-size: 56px; opacity: .5; }
@@ -887,9 +1052,6 @@ button.ep:hover { background: var(--bg3); }
 .hist button:hover { border-color: var(--line2); }
 .hist img, .hist .noimg { width: 34px; height: 51px; flex: none; border-radius: 6px; object-fit: cover; background: var(--bg3); display: grid; place-items: center; }
 .hist span { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-#drawSummary .chip { height: 36px; font-size: 13px; }
-#drawSummary .chip.f { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
-#drawSummary .chip.f svg { width: 15px; height: 15px; stroke-width: 2.2; animation: none; }
 @media (max-width: 999px) {
   .drawhead h1 { font-size: 22px; }
   /* Hauteur fixe : le bouton en dessous reste à sa place, quel que soit le titre tiré. */

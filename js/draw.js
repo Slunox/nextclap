@@ -3,6 +3,7 @@
 import { PLATFORMS, PLATFORM } from './platforms.js';
 import { esc, load, save, setSeg } from './util.js';
 import * as lists from './lists.js';
+import { setMenu, setSummary } from './bar.js';
 
 const $ = sel => document.querySelector(sel);
 const K_FILTERS = 'sorties.draw';
@@ -76,7 +77,7 @@ function render(animate) {
   setSeg($('#drawType'), [['all', 'Tout'], ['film', 'Films'], ['serie', 'Séries']], filters.type, 'dtype');
   $('#drawYears').innerHTML = DECADES
     .map(([v, l]) => `<button class="chip" data-decade="${v}" aria-pressed="${filters.decades.includes(v)}">${l}</button>`).join('');
-  $('#drawLists').innerHTML = lists.all().map(l => `<div class="lline"><button class="chip" data-duse="${esc(l.id)}" aria-pressed="${filters.lists.includes(l.id)}"><span>${esc(l.name)}</span><small>${l.items.length}</small></button><button class="link" data-dedit="${esc(l.id)}" aria-label="Modifier la liste ${esc(l.name)}">Modifier</button></div>`).join('');
+  $('#drawLists').innerHTML = lists.all().map(l => `<div class="lline"><button class="luse" data-duse="${esc(l.id)}" aria-pressed="${filters.lists.includes(l.id)}"><i aria-hidden="true">✓</i><span>${esc(l.name)}</span><small>${l.items.length} titre${l.items.length > 1 ? 's' : ''}</small></button><button class="ledit" data-dedit="${esc(l.id)}" title="Modifier" aria-label="Modifier la liste ${esc(l.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/></svg></button><button class="ledit del" data-ddel="${esc(l.id)}" title="Supprimer" aria-label="Supprimer la liste ${esc(l.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13M10.5 11v5M13.5 11v5"/></svg></button></div>`).join('');
   renderGenres();
   const from = source();
   $('#drawPlats').innerHTML = PLATFORMS.filter(p => filters.platforms.includes(p.key) || from.some(it => it.platforms.includes(p.key)))
@@ -127,20 +128,18 @@ function renderGenres() {
   more.textContent = genresOpen ? 'Moins de genres' : `Voir les ${all.length} genres`;
 }
 
-// Téléphone : le bouton des filtres et ce qui est choisi, en une ligne.
+// Les menus disent ce qui est choisi ; sur téléphone, le bouton unique résume le tout.
 function renderSummary() {
-  const n = filters.lists.length + (filters.type !== 'all') + filters.decades.length + filters.genres.length + filters.platforms.length + filters.good;
-  const list = (vals, label) => vals.length ? [vals.slice(0, 2).map(label).join(', ') + (vals.length > 2 ? ` +${vals.length - 2}` : '')] : [];
-  const parts = [
-    ...list(filters.lists, id => lists.get(id)?.name || ''),
-    ...(filters.type !== 'all' ? [filters.type === 'film' ? 'Films' : 'Séries'] : []),
-    ...list(filters.genres, g => g),
-    ...list(filters.platforms, k => PLATFORM[k].label),
-    ...list(filters.decades, d => DECADES.find(x => x[0] === d)[1]),
-    ...(filters.good ? ['★ 7 et +'] : []),
-  ];
-  $('#drawSummary').innerHTML = `<button class="chip f" data-openfilters><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtres${n ? ` · ${n}` : ''}</button>` +
-    parts.map(p => `<button class="chip" data-openfilters>${esc(p)}</button>`).join('');
+  const on = chosen().map(l => l.name);
+  const type = filters.type === 'all' ? [] : [filters.type === 'film' ? 'Films' : 'Séries'];
+  const years = filters.decades.map(d => DECADES.find(x => x[0] === d)[1]);
+  const plats = filters.platforms.map(k => PLATFORM[k].label);
+  setMenu('dlists', 'Mes listes', on);
+  setMenu('dtype', 'Type', type);
+  setMenu('dyears', 'Années', years);
+  setMenu('dgenres', 'Genres', filters.genres);
+  setMenu('dplats', 'Plateformes', plats);
+  setSummary('draw', on.join(', ') || 'Tout le catalogue', [...type, ...years, ...filters.genres, ...plats, ...(filters.good ? ['Bien notés'] : [])], 'Listes et filtres');
 }
 
 function renderHistory() {
@@ -159,13 +158,14 @@ function renderPick(animate) {
   if (!pick) {
     res.innerHTML = pool().some(it => !seen.has(it.id))
       ? ghost('Choisis tes filtres, puis tire au sort.')
-      : !source().length ? ghost('Cette liste est vide : touche « Modifier » pour y ajouter des titres.')
+      : !source().length ? ghost('Cette liste est vide : ouvre « Mes listes » et touche le crayon pour y ajouter des titres.')
       : ghost('Plus rien à tirer avec ces filtres : élargis-les, ou oublie les déjà vus.');
     return;
   }
   const it = pick;
   const facts = [it.kind === 'film' ? 'Film' : 'Série', it.year].filter(Boolean).map(esc).join(' · ');
   res.innerHTML = `<article class="pick${animate ? ' roll' : ''}">
+    ${it.poster ? `<span class="pbg" style="background-image: url('${POSTER + esc(it.poster)}')"></span>` : ''}
     ${it.poster ? `<img src="${POSTER + esc(it.poster)}" alt="">` : `<span class="noimg">${it.kind === 'film' ? '🎬' : '📺'}</span>`}
     <div class="txt">
       <span class="kicker">Ce soir, on regarde</span>
@@ -211,6 +211,7 @@ function onClick(e) {
   const d = t.dataset;
   if (d.duse) setFilters({ lists: toggle(filters.lists, d.duse) });
   else if (d.dedit) lists.openEditor(d.dedit);
+  else if (d.ddel) lists.removeList(d.ddel);
   else if (t.id === 'drawNewList') lists.openNew();
   else if (d.dlist !== undefined) lists.openPicker(pick);
   else if (d.dtype) setFilters({ type: d.dtype });

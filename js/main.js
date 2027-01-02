@@ -7,6 +7,7 @@ import * as agenda from './agenda.js';
 import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
 import { initDraw, showDraw, loadCatalog, listsChanged, useList } from './draw.js';
 import { initLists, openPicker } from './lists.js';
+import { setMenu, setSummary, closeMenus } from './bar.js';
 import { CONFIG } from './config.js';
 
 const $ = sel => document.querySelector(sel);
@@ -55,6 +56,8 @@ let view = 'list'; // 'list' (les sorties), 'cal' (mon calendrier) ou 'draw' (ti
 let open = null; // sortie dépliée
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
+const POSTER_L = 'https://image.tmdb.org/t/p/w342';
+const WIDE = matchMedia('(min-width: 1000px)'); // ordinateur : une rangée d'affiches par jour
 
 // Un même film peut sortir au cinéma puis en streaming : deux sorties, « m123-cinema » et « m123-netflix ».
 // Rangées ici par film (identifiant TMDB), pour dire sur chacune où et quand l'autre a lieu.
@@ -215,11 +218,14 @@ function renderFilters() {
   const n = addedCount();
   $('#addedCount').textContent = n ? `${n} sortie${n > 1 ? 's' : ''} ajoutée${n > 1 ? 's' : ''}` : 'Rien d’ajouté pour l’instant';
   $('#reset').disabled = JSON.stringify({ ...filters, q: '' }) === JSON.stringify(DEFAULT_FILTERS);
-  // Téléphone : nombre de filtres réglés, pour savoir sans ouvrir le panneau que la liste est restreinte.
-  const hidden = filters.platforms.length + filters.genres.length + (filters.onlyAdded ? 1 : 0);
-  $('#filterN').hidden = !hidden;
-  $('#filterN').textContent = hidden;
-  $('#openFilters').setAttribute('aria-label', hidden ? `Filtres, ${hidden} réglé${hidden > 1 ? 's' : ''}` : 'Filtres');
+  // Les menus disent ce qui est choisi ; sur téléphone, le bouton unique résume le tout.
+  const type = filters.type === 'all' ? [] : [W.types.find(([k]) => k === filters.type)?.[1]].filter(Boolean);
+  if (frOnly && world === 'video') type.push('France');
+  const plats = filters.platforms.map(k => PLATFORM[k]?.label || k);
+  setMenu('type', world === 'games' ? 'Date' : 'Type', type);
+  setMenu('plats', 'Plateformes', plats);
+  setMenu('genres', 'Genres', filters.genres);
+  setSummary('list', world === 'games' ? 'Jeux' : 'Films et séries', [...type, ...plats, ...filters.genres, ...(filters.onlyAdded ? ['Mon agenda'] : [])]);
 }
 
 // Genres : les plus fréquents parmi les sorties des autres filtres, avec leur nombre ; les autres sur demande.
@@ -280,12 +286,12 @@ function card(it, i = 0) {
   const now = (it.now || []).filter(n => n !== p.label);
   return `<article class="card${isOpen ? ' open' : ''}" data-id="${esc(it.id)}" style="--d:${Math.min(i, 14)}">
     <button class="main" data-toggle aria-expanded="${isOpen}">
-      ${img ? `<img src="${esc(img)}" alt="" loading="lazy">` : `<span class="noimg">${kindIcon(it.kind)}</span>`}
+      ${img ? `<img src="${esc(img)}"${it.poster ? ` srcset="${esc(img)} 185w, ${POSTER_L + esc(it.poster)} 342w" sizes="(min-width: 1000px) 150px, 61px"` : ''} alt="" loading="lazy">` : `<span class="noimg">${kindIcon(it.kind)}</span>`}
       <span class="txt">
         <span class="tags">${game ? it.platforms.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')
           : `${(it.library ? it.platforms : [it.platform]).map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')}<span class="when">${esc(it.label)}</span>`}</span>
         <strong>${esc(it.title)}</strong>
-        <span class="meta">${twin ? `<b class="twin">${esc(twin)}</b>${meta ? ' · ' : ''}` : ''}${meta}</span>
+        <span class="meta">${game || !it.label ? '' : `<span class="lab">${esc(it.label)}${meta || twin ? ' · ' : ''}</span>`}${twin ? `<b class="twin">${esc(twin)}</b>${meta ? ' · ' : ''}` : ''}${meta}</span>
       </span>
     </button>
     ${it.period ? '' : `<button class="add ${state}" data-add title="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}" aria-label="${state === 'added' ? 'Retirer du calendrier' : 'Ajouter au calendrier'}">
@@ -336,6 +342,7 @@ function render(keep = false) {
   if (searching()) { renderSearch(keep); return; }
   const items = visibleItems();
   if (isTbd()) { renderTbd(items, keep); renderFoot(items.length, 'à dater'); return; }
+  grid = null; // on sort peut-être d'une recherche, dont la grille n'est pas celle du fil
   const [past, soon] = splitToday(items);
   const want = keep ? Math.max(PAGE, shown) : PAGE;
   const wantPast = keep ? shownPast : 0;
@@ -372,7 +379,7 @@ function render(keep = false) {
     // La réserve, estimée sur la hauteur réelle de ce qui vient d'être dessiné. Elle n'a pas besoin d'être
     // juste au pixel : chaque chargement lui reprend exactement ce qu'il occupe, c'est ça qui évite le saut.
     let px = 0;
-    for (const s of list.querySelectorAll('section')) px += s.offsetHeight;
+    for (const s of list.querySelectorAll('section')) px += s.offsetHeight + 24; // et l'écart entre deux journées
     gap = shown + shownPast ? Math.round(earlier.length * px / (shown + shownPast)) : 0;
     sizeSections(); // le premier morceau a été dessiné avant toute mesure possible
     renderEarlier();
@@ -424,6 +431,7 @@ function renderGroups(groups, keep, note) {
   $('#today').hidden = true;
   pending = earlier = [];
   shown = shownPast = gap = 0;
+  grid = null;
   scroller.classList.toggle('anim', !keep);
   clearTimeout(render.timer);
   if (!keep) render.timer = setTimeout(() => scroller.classList.remove('anim'), 1200);
@@ -431,7 +439,7 @@ function renderGroups(groups, keep, note) {
   let k = 0;
   stream.innerHTML = !groups.length ? `<p class="empty">${searching() ? 'Aucun titre trouvé. Vérifie l’orthographe ou les filtres.' : 'Rien ne correspond à ces filtres.'}</p>`
     : (note ? `<p class="tbdnote">${note}</p>` : '')
-      + groups.map(([p, l, total = l.length]) => `<section data-day="${esc(p)}"><h2 class="dtitle">${esc(p)} <small>${total}</small></h2><div class="cards">${l.map(it => card(it, k++)).join('')}</div></section>`).join('');
+      + groups.map(([p, l, total = l.length]) => `<section class="flat" data-day="${esc(p)}"><h2 class="dtitle">${esc(p)} <small>${total}</small></h2><div class="cards">${l.map(it => card(it, k++)).join('')}</div></section>`).join('');
   sizeSections();
   scroller.scrollTop = top;
 }
@@ -524,10 +532,19 @@ function showEarlier(n = PAGE) {
   showEarlier.timer = setTimeout(() => { for (const el of $$('#list .in')) el.classList.remove('in'); }, 1200);
 }
 
+// Titre de journée : une ligne au-dessus des cartes, ou (ordinateur) la date en grand à gauche de la rangée.
+function dayHead(date) {
+  const d = new Date(date + 'T12:00:00'), t = today(), n = dayCount.get(date);
+  const day = date === t ? 'Aujourd’hui' : date === addDays(t, 1) ? 'Demain' : d.toLocaleDateString('fr-FR', { weekday: 'long' });
+  const month = d.toLocaleDateString('fr-FR', { month: 'long', ...(date.slice(0, 4) !== t.slice(0, 4) ? { year: 'numeric' } : {}) });
+  return `<h2 class="dtitle${date === t ? ' now' : ''}"><span class="dline">${esc(dayTitle(date))} <small>${n}</small></span>
+    <span class="dbig"><span>${esc(day)}</span><b>${d.getDate()}</b><span>${esc(month)}</span><small>${n} sortie${n > 1 ? 's' : ''}</small></span></h2>`;
+}
+
 const section = (groups, cards, cls = '') => groups.map(g => {
   // Pas de --h vide : contain-intrinsic-size deviendrait invalide et la journée s'effondrerait à zéro.
   const h = dayHeight(dayCount.get(g.date));
-  return `<section${cls} data-day="${g.date}"${h ? ` style="--h:${h}"` : ''}><h2 class="dtitle">${esc(dayTitle(g.date))} <small>${dayCount.get(g.date)}</small></h2><div class="cards">${cards(g.items)}</div></section>`;
+  return `<section${cls} data-day="${g.date}"${h ? ` style="--h:${h}"` : ''}>${dayHead(g.date)}<div class="cards">${cards(g.items)}</div><button class="rowgo prev" data-row="-1" aria-label="Affiches précédentes" tabindex="-1">‹</button><button class="rowgo next" data-row="1" aria-label="Affiches suivantes" tabindex="-1">›</button></section>`;
 }).join('');
 
 // Annonce (ou ré-annonce) la hauteur de chaque journée : au premier morceau rien n'était encore dessiné,
@@ -548,7 +565,7 @@ let grid = null;
 function dayHeight(n) {
   grid ||= measureGrid();
   if (!grid) return '';
-  const rows = Math.ceil(n / grid.cols);
+  const rows = Math.max(1, Math.ceil(n / grid.cols));
   return `${grid.head + rows * grid.card + (rows - 1) * grid.gap}px`;
 }
 
@@ -561,7 +578,8 @@ function measureGrid() {
   // offsetHeight nul : rien n'est dessiné, ou le cadre est masqué. On ne retient surtout pas ces mesures.
   if (!card || !box || !card.offsetHeight) return null;
   const cs = getComputedStyle(box);
-  const cols = cs.gridTemplateColumns.split(' ').length;
+  // Une rangée qui défile sur le côté : une seule ligne, quel que soit le nombre de sorties.
+  const cols = cs.display === 'flex' ? Infinity : cs.gridTemplateColumns.split(' ').length;
   const gap = parseFloat(cs.rowGap) || 12;
   // La sonde est peut-être une journée dont le dessin est sauté. La rendre ne suffit pas : tant qu'un gabarit
   // est disponible, offsetHeight renvoie ce gabarit — c'est-à-dire la valeur qu'on cherche justement à
@@ -569,9 +587,11 @@ function measureGrid() {
   const keep = [s.style.contentVisibility, s.style.containIntrinsicSize];
   s.style.contentVisibility = 'visible';
   s.style.containIntrinsicSize = 'none';
-  const total = s.offsetHeight;
+  // La taille annoncée est celle du contenu : le navigateur y ajoute lui-même marges intérieures et bordures.
+  const ss = getComputedStyle(s);
+  const total = s.offsetHeight - ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((n, k) => n + parseFloat(ss[k]), 0);
   [s.style.contentVisibility, s.style.containIntrinsicSize] = keep;
-  const rows = Math.ceil(s.querySelectorAll('.card').length / cols);
+  const rows = Math.max(1, Math.ceil(s.querySelectorAll('.card').length / cols));
   return { card: card.offsetHeight, cols, gap, head: total - (rows * card.offsetHeight + (rows - 1) * gap) };
 }
 
@@ -606,6 +626,16 @@ function markDate() {
   const s = MONTH.format(new Date(d + 'T12:00:00'));
   el.innerHTML = `<small>Tu survoles</small>${esc(s.charAt(0).toUpperCase() + s.slice(1))}`;
 }
+// Ordinateur : les flèches d'une rangée, seulement du côté où il reste des affiches.
+function markRow(sec) {
+  const row = sec?.querySelector('.cards');
+  if (!row || !WIDE.matches) return;
+  sec.classList.toggle('canprev', row.scrollLeft > 4);
+  sec.classList.toggle('cannext', row.scrollLeft < row.scrollWidth - row.clientWidth - 4);
+}
+stream.addEventListener('pointerover', e => markRow(e.target.closest('section')));
+stream.addEventListener('scroll', e => markRow(e.target.closest?.('section')), { capture: true, passive: true });
+
 let ticking = false;
 scroller.addEventListener('scroll', () => {
   if (ticking) return;
@@ -895,11 +925,15 @@ function renderAccount() {
   if (!cal.apiMode()) { b.hidden = true; note.hidden = true; $('#remind').hidden = true; return; }
   b.hidden = false;
   const on = cal.isConnected() || cal.hasConsented();
-  b.textContent = on ? 'Agenda synchronisé' : 'Connecter Google Agenda';
+  const label = on ? 'Agenda synchronisé' : 'Connecter Google Agenda';
+  b.querySelector('span').textContent = label;
+  b.setAttribute('aria-label', label); // sur téléphone, seule l'icône se voit
+  b.title = label;
   b.classList.toggle('on', on);
   note.hidden = false;
   note.classList.toggle('on', on);
-  note.textContent = on ? `Synchronisé avec l’agenda « ${CONFIG.calendarName} »` : 'Calendrier gardé sur cet appareil. Connecte Google Agenda pour le retrouver partout.';
+  note.firstElementChild.textContent = on ? `Synchronisé avec l’agenda « ${CONFIG.calendarName} »` : 'Calendrier gardé sur cet appareil. Connecte Google Agenda pour le retrouver partout.';
+  note.lastElementChild.hidden = on;
   // Le rappel passe par Google Agenda : proposé seulement une fois connecté.
   const r = $('#remind');
   r.hidden = !on;
@@ -925,12 +959,13 @@ document.addEventListener('click', e => {
   if (t.dataset.world) setWorld(t.dataset.world);
   else if (t.dataset.type) setFilters({ type: t.dataset.type });
   else if (t.id === 'today') goToday();
+  else if (t.dataset.row) { const r = t.parentElement.querySelector('.cards'); r.scrollBy({ left: t.dataset.row * r.clientWidth * .85, behavior: 'smooth' }); }
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
   else if (t.dataset.clear) setFilters({ [t.dataset.clear]: [] });
   else if (t.id === 'moreGenres') { genresOpen = !genresOpen; renderGenres(); }
   else if (t.id === 'onlyAdded') setFilters({ onlyAdded: !filters.onlyAdded });
-  else if (t.id === 'openFilters' || t.dataset.openfilters !== undefined) showFilters(true);
+  else if (t.dataset.openfilters !== undefined) showFilters(true);
   else if (t.dataset.closefilters !== undefined) showFilters(false);
   else if (t.id === 'reset') { for (const q of $$('.q')) q.value = ''; setFilters({ ...DEFAULT_FILTERS }); }
   else if (t.dataset.tolist !== undefined) openPicker(findItem(t.closest('[data-id]').dataset.id));
@@ -944,10 +979,10 @@ document.addEventListener('click', e => {
         err => toast(`${err.message}. Réessaie pour terminer.`, true))
       .finally(() => { t.disabled = false; renderAccount(); });
   }
-  else if (t.id === 'account') {
+  else if (t.id === 'account' || t.dataset.connect !== undefined) {
     // Déjà autorisé mais connexion expirée : le clic reconnecte (et relit l'agenda).
     if (cal.isConnected()) {
-      if (confirm('Déconnecter Google Agenda ? Les sorties déjà ajoutées restent dans ton agenda.')) { cal.disconnect(); renderAccount(); }
+      if (confirm('Ton agenda est synchronisé avec Google. Le déconnecter ? Les sorties déjà ajoutées restent dans ton agenda.')) { cal.disconnect(); renderAccount(); }
     } else {
       cal.connect().then(() => toast('Google Agenda connecté'), err => toast(err.message, true)).finally(renderAccount);
     }
@@ -961,7 +996,11 @@ document.addEventListener('click', e => {
       if (first[0]?.ep) openSheet((first.find(e => e.date >= today()) || first[first.length - 1]).id);
       else openDialog({ item: it, date: first[0]?.date || (agenda.episodeGroups(it).length ? undefined : today()) });
     }
-    else { const prev = open; open = open === id ? null : id; if (prev) refreshCard(prev); refreshCard(id); }
+    else { const prev = open; open = open === id ? null : id; if (prev) refreshCard(prev); refreshCard(id);
+      // Dans une rangée, la fiche s'ouvre en largeur : on l'amène en entier à l'écran.
+      if (open && WIDE.matches) document.querySelector('#stream .card.open')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+      markRow(t.closest('section') || document.querySelector('#stream .card.open')?.closest('section'));
+    }
   }
 });
 // Recherche : la liste est redessinée une fois la frappe posée, pas à chaque lettre.
@@ -976,6 +1015,7 @@ $('#frOnly').checked = frOnly;
 $('#frOnly').addEventListener('change', e => {
   frOnly = e.target.checked;
   save(K_FRONLY, frOnly);
+  renderFilters();
   render();
   if (view === 'cal') renderCalendar();
 });
@@ -989,6 +1029,7 @@ function setView(v) {
   if (view === 'list') keepDelta = scroller.scrollTop - ($('#now')?.offsetTop ?? 0);
   view = v;
   showFilters(false);
+  closeMenus();
   document.body.dataset.view = v;
   for (const b of $$('#view [data-view]')) b.setAttribute('aria-pressed', String(b.dataset.view === v));
   moveTabPill();
@@ -1039,9 +1080,9 @@ function setCount(el, text) {
 
 // Téléphone et tablette : les filtres de la vue montent du bas de l'écran.
 function showFilters(on) {
-  const sheet = view === 'draw' ? $('#draw .fsheet') : $('#filters');
+  const sheet = $({ list: '#filters', cal: '#calFilters', draw: '#draw .fsheet' }[view]);
   for (const x of $$('.fsheet')) if (x !== sheet || !on) x.classList.remove('open');
-  if (on) { sheet.classList.add('open'); sheet.closest('.layout')?.classList.remove('enter'); }
+  if (on) { sheet.classList.add('open'); sheet.closest('.layout, #cal')?.classList.remove('enter'); }
   $('#scrim').hidden = !on;
 }
 $('#scrim').addEventListener('click', () => showFilters(false));

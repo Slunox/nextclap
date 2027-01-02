@@ -54,6 +54,19 @@ export async function pool(items, n, fn) {
   if (error) throw error;
 }
 
+// Ferme une fenêtre (dialog) quand on clique vraiment à côté : le clic commence et finit dehors. Se fier à
+// e.target === dlg ne suffit pas : c'est aussi le cas d'un clic sur sa marge intérieure, ou d'un texte sélectionné à
+// la souris en débordant de la fenêtre.
+export function closeOutside(dlg) {
+  const outside = e => {
+    const r = dlg.getBoundingClientRect();
+    return e.target === dlg && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom);
+  };
+  let down = false;
+  dlg.addEventListener('pointerdown', e => { down = outside(e); });
+  dlg.addEventListener('click', e => { if (down && outside(e)) dlg.close(); down = false; });
+}
+
 // Boutons à pastille glissante (.seg.pill) : opts = [[valeur, libellé], …]. Les boutons sont créés une fois,
 // puis seulement mis à jour, pour que la pastille glisse (--i) d'un choix à l'autre.
 export function setSeg(el, opts, cur, attr) {

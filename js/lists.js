@@ -1,6 +1,6 @@
 // Listes personnelles de films et séries (« À voir à deux », « Classiques »…), dans lesquelles le Tirage peut piocher.
 // Gardées sur l'appareil seulement. Chaque titre y est copié : il reste dans la liste s'il quitte le catalogue.
-import { esc, fold, load, save } from './util.js';
+import { closeOutside, esc, fold, load, save } from './util.js';
 import { kindIcon, kindName } from './platforms.js';
 
 const $ = sel => document.querySelector(sel);
@@ -20,7 +20,8 @@ export const get = id => lists.find(l => l.id === id);
 export function initLists(c) {
   ctx = c;
   const dlg = $('#ldlg');
-  dlg.addEventListener('click', e => { if (e.target === dlg) dlg.close(); else onClick(e); });
+  closeOutside(dlg);
+  dlg.addEventListener('click', onClick);
   dlg.addEventListener('input', e => { if (e.target.id === 'lq') renderFound(); });
   dlg.addEventListener('change', e => { if (e.target.id === 'lrename') rename(e.target); });
   dlg.addEventListener('keydown', e => {
@@ -52,6 +53,12 @@ function commit(next) {
 }
 const patch = (id, fn) => commit(lists.map(l => (l.id === id ? { ...l, ...fn(l) } : l)));
 const toggleItem = (id, it) => patch(id, l => ({ items: has(l, it.id) ? l.items.filter(x => x.id !== it.id) : [...l.items, it] }));
+
+export function removeList(id) {
+  const l = get(id);
+  if (l.items.length && !confirm(`Supprimer la liste « ${l.name} » et ses ${count(l.items.length)} ?`)) return false;
+  return commit(lists.filter(x => x.id !== id));
+}
 
 // ---------- Fenêtre ----------
 // item : titre à ranger dans une ou plusieurs listes ; editing : liste ouverte ; ni l'un ni l'autre : nouvelle liste.
@@ -110,7 +117,7 @@ function renderFound() {
   found = ctx.titles()
     .filter(x => (fold(x.title).includes(q) || fold(x.original).includes(q)) && !seen.has(idOf(x)) && seen.add(idOf(x)))
     .sort((a, b) => starts(b) - starts(a)).slice(0, FOUND_MAX).map(copyOf);
-  $('#lfound').innerHTML = found.map(x => row(x, has(l, x.id) ? '<span class="lok">Ajouté</span>' : `<button class="btn" data-ladd="${esc(x.id)}">Ajouter</button>`)).join('')
+  $('#lfound').innerHTML = found.map(x => row(x, `<button class="btn ltog" data-ladd="${esc(x.id)}" aria-pressed="${has(l, x.id)}" title="${has(l, x.id) ? 'Retirer de la liste' : 'Ajouter à la liste'}">${has(l, x.id) ? '✓ Ajouté' : 'Ajouter'}</button>`)).join('')
     + `<div class="lmanual"><span>${found.length ? 'Pas dans ces résultats ?' : 'Introuvable dans l’appli.'} Ajouter « ${esc(raw)} » :</span>
       <button class="btn" data-lmanual="film">Film</button><button class="btn" data-lmanual="serie">Série</button></div>`;
 }
@@ -142,9 +149,5 @@ function onClick(e) {
   else if (d.lmanual) {
     const x = { id: 'u' + Date.now().toString(36), kind: d.lmanual, title: $('#lq').value.trim(), genres: [], platforms: [] };
     if (toggleItem(editing, x)) { $('#lq').value = ''; renderFound(); renderItems(); $('#lq').focus(); }
-  } else if (d.ldelete !== undefined) {
-    const l = get(editing);
-    if (l.items.length && !confirm(`Supprimer la liste « ${l.name} » et ses ${count(l.items.length)} ?`)) return;
-    if (commit(lists.filter(x => x.id !== editing))) $('#ldlg').close();
-  }
+  } else if (d.ldelete !== undefined && removeList(editing)) $('#ldlg').close();
 }
