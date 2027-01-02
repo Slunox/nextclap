@@ -1,7 +1,7 @@
 // Point d'entrée : chargement des sorties, filtres, affichage, calendrier de l'appli et Google Agenda.
 import { FILTER_PLATFORMS, GAME_PLATFORMS, PLATFORM, kindIcon } from './platforms.js';
 import { textHTML, withText } from './texts.js';
-import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, setSeg } from './util.js';
+import { esc, today, addDays, daysBetween, dayTitle, load, save, fold, pool, setSeg, closeOutside } from './util.js';
 import * as cal from './calendar.js';
 import * as agenda from './agenda.js';
 import { initCalendar, renderCalendar, openDialog, openSheet } from './calview.js';
@@ -57,7 +57,7 @@ let open = null; // sortie dépliée
 
 const POSTER = 'https://image.tmdb.org/t/p/w185';
 const POSTER_L = 'https://image.tmdb.org/t/p/w342';
-const WIDE = matchMedia('(min-width: 1000px)'); // ordinateur : une rangée d'affiches par jour
+const WIDE = matchMedia('(min-width: 1000px)'); // ordinateur : des affiches, et non des lignes
 
 // Un même film peut sortir au cinéma puis en streaming : deux sorties, « m123-cinema » et « m123-netflix ».
 // Rangées ici par film (identifiant TMDB), pour dire sur chacune où et quand l'autre a lieu.
@@ -280,7 +280,7 @@ function card(it, i = 0) {
   // Les résultats de recherche ne sont pas rangés par jour : la date est sur la carte.
   const when = !searching() || it.library ? '' : it.period || shortY(it.date);
   const meta = [when, game ? it.label : it.network, it.genres.slice(0, 2).join(', '), runtime(it), elsewhere].filter(Boolean).map(esc).join(' · ');
-  const isOpen = open === it.id;
+  const isOpen = open === it.id && !WIDE.matches; // ordinateur : la fiche est une fenêtre (openFiche)
   const twin = twinNote(it);
   // Où le voir maintenant, sans répéter la plateforme de la sortie elle-même.
   const now = (it.now || []).filter(n => n !== p.label);
@@ -307,6 +307,79 @@ function card(it, i = 0) {
     </div>` : ''}
   </article>`;
 }
+// ---------- Fiche en fenêtre (ordinateur) ----------
+// Ouverte au clic sur une affiche ; les flèches, à l'écran ou au clavier, passent à la sortie voisine dans la liste.
+let fiche = null; // identifiant de la sortie montrée
+const cardIds = () => [...document.querySelectorAll('#stream .card')].map(c => c.dataset.id);
+function openFiche(id) {
+  fiche = id;
+  renderFiche();
+  if (!$('#fiche').open) $('#fiche').showModal();
+}
+function renderFiche() {
+  const it = fiche && findItem(fiche);
+  if (!it) return;
+  const game = it.kind === 'jeu';
+  const entries = agenda.forItem(it.id), entry = entries[0];
+  const img = it.poster ? POSTER_L + it.poster : it.posterUrl;
+  const plats = it.library || game ? it.platforms : [it.platform];
+  const now = (it.now || []).filter(n => n !== PLATFORM[it.platform]?.label);
+  const twin = twinNote(it);
+  const when = it.library ? '' : it.period || shortY(it.date);
+  const meta = [it.label, when, game ? '' : it.network, it.genres.slice(0, 4).join(', '), runtime(it)].filter(Boolean).map(esc).join(' · ');
+  const inCal = entry?.ep ? `${entries.length} date${entries.length > 1 ? 's' : ''} dans ton calendrier` : entry ? `Dans ton calendrier le ${short(entry.date)}` : '';
+  const groups = agenda.episodeGroups(it).length;
+  const ids = cardIds(), i = ids.indexOf(it.id);
+  const first = i < 0 || (i === 0 && !earlier.length), last = i < 0 || (i === ids.length - 1 && !pending.length);
+  $('#fiche').innerHTML = `<div class="fbody" data-id="${esc(it.id)}">
+    ${img ? `<span class="pbg" style="background-image: url('${esc(img)}')"></span><img src="${esc(img)}" alt="">` : `<span class="noimg">${kindIcon(it.kind)}</span>`}
+    <div class="ftxt">
+      <span class="tags">${plats.map(k => `<span class="badge" style="--c:${PLATFORM[k].color}">${esc(PLATFORM[k].label)}</span>`).join('')}</span>
+      <h2 id="ficheTitle">${esc(it.title)}</h2>
+      ${it.original ? `<p class="orig">${esc(it.original)}</p>` : ''}
+      <p class="fmeta">${meta}</p>
+      ${twin || now.length ? `<p class="fmeta"><b>${[esc(twin || ''), now.length ? `Disponible sur ${now.map(esc).join(', ')}` : ''].filter(Boolean).join(' · ')}</b></p>` : ''}
+      <div class="fover" tabindex="-1">${textHTML(it)}</div>
+      ${inCal ? `<p class="fcal">✓ ${esc(inCal)}</p>` : ''}
+      <div class="facts">
+        ${it.period ? '' : `<button class="btn${entry ? '' : ' primary'}" data-add>${entry ? 'Retirer du calendrier' : 'Ajouter au calendrier'}</button>`}
+        ${it.period || (groups && !entry) ? '' : `<button class="btn" data-adddate>${entry?.ep ? 'Voir les épisodes' : entry ? 'Changer la date' : 'À une autre date'}</button>`}
+        ${game ? '' : '<button class="btn" data-tolist>+ Liste</button>'}
+        ${it.trailer ? `<a class="btn" href="https://www.youtube.com/watch?v=${encodeURIComponent(it.trailer)}" target="_blank" rel="noopener">▶ Bande-annonce</a>` : ''}
+        ${it.url ? `<a class="btn" href="${esc(it.url)}" target="_blank" rel="noopener">Voir sur ${game ? 'IGDB' : 'TMDB'}</a>` : ''}
+      </div>
+    </div>
+    <div class="fnav">
+      <button data-fgo="-1" aria-label="Sortie précédente"${first ? ' disabled' : ''}>‹</button>
+      <button data-fgo="1" aria-label="Sortie suivante"${last ? ' disabled' : ''}>›</button>
+      <button data-fclose aria-label="Fermer">×</button>
+    </div>
+  </div>`;
+  $('#fiche').setAttribute('aria-labelledby', 'ficheTitle');
+}
+function stepFiche(dir) {
+  let ids = cardIds(), i = ids.indexOf(fiche);
+  if (i < 0) return;
+  // Au bout de ce qui est dessiné : on charge la suite (ou le passé) avant d'avancer.
+  if (!ids[i + dir]) { if (dir > 0 && pending.length) more(); else if (dir < 0 && earlier.length) showEarlier(); ids = cardIds(); i = ids.indexOf(fiche); }
+  const id = ids[i + dir];
+  if (!id) return;
+  fiche = id;
+  renderFiche();
+  // Le bouton cliqué vient d'être redessiné : on lui rend le focus, et la liste suit derrière.
+  const b = $(`#fiche [data-fgo="${dir}"]`);
+  (b.disabled ? $('#fiche [data-fclose]') : b).focus();
+  cardEl(id)?.scrollIntoView({ block: 'nearest' });
+}
+const cardEl = id => document.querySelector(`#stream .card[data-id="${CSS.escape(id)}"]`);
+closeOutside($('#fiche'));
+$('#fiche').addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); stepFiche(e.key === 'ArrowLeft' ? -1 : 1); }
+});
+$('#fiche').addEventListener('close', () => { const id = fiche; fiche = null; cardEl(id)?.querySelector('.main').focus({ preventScroll: true }); });
+// Fenêtre agrandie ou rétrécie au-delà du seuil : on repart fiche fermée, chaque présentation a la sienne.
+WIDE.addEventListener('change', () => { if ($('#fiche').open) $('#fiche').close(); const id = open; open = null; if (id) refreshCard(id); });
+
 const runtime = it => it.runtime ? `${Math.floor(it.runtime / 60)} h ${String(it.runtime % 60).padStart(2, '0')}` : '';
 
 const ICON_ADD = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M3.5 9.5h17M8 3v4M16 3v4M12 12.5v5M9.5 15h5"/></svg>';
@@ -532,7 +605,7 @@ function showEarlier(n = PAGE) {
   showEarlier.timer = setTimeout(() => { for (const el of $$('#list .in')) el.classList.remove('in'); }, 1200);
 }
 
-// Titre de journée : une ligne au-dessus des cartes, ou (ordinateur) la date en grand à gauche de la rangée.
+// Titre de journée : une ligne au-dessus des cartes, ou (ordinateur) la date en grand à gauche des affiches.
 function dayHead(date) {
   const d = new Date(date + 'T12:00:00'), t = today(), n = dayCount.get(date);
   const day = date === t ? 'Aujourd’hui' : date === addDays(t, 1) ? 'Demain' : d.toLocaleDateString('fr-FR', { weekday: 'long' });
@@ -544,7 +617,7 @@ function dayHead(date) {
 const section = (groups, cards, cls = '') => groups.map(g => {
   // Pas de --h vide : contain-intrinsic-size deviendrait invalide et la journée s'effondrerait à zéro.
   const h = dayHeight(dayCount.get(g.date));
-  return `<section${cls} data-day="${g.date}"${h ? ` style="--h:${h}"` : ''}>${dayHead(g.date)}<div class="cards">${cards(g.items)}</div><button class="rowgo prev" data-row="-1" aria-label="Affiches précédentes" tabindex="-1">‹</button><button class="rowgo next" data-row="1" aria-label="Affiches suivantes" tabindex="-1">›</button></section>`;
+  return `<section${cls} data-day="${g.date}"${h ? ` style="--h:${h}"` : ''}>${dayHead(g.date)}<div class="cards">${cards(g.items)}</div></section>`;
 }).join('');
 
 // Annonce (ou ré-annonce) la hauteur de chaque journée : au premier morceau rien n'était encore dessiné,
@@ -578,8 +651,7 @@ function measureGrid() {
   // offsetHeight nul : rien n'est dessiné, ou le cadre est masqué. On ne retient surtout pas ces mesures.
   if (!card || !box || !card.offsetHeight) return null;
   const cs = getComputedStyle(box);
-  // Une rangée qui défile sur le côté : une seule ligne, quel que soit le nombre de sorties.
-  const cols = cs.display === 'flex' ? Infinity : cs.gridTemplateColumns.split(' ').length;
+  const cols = cs.gridTemplateColumns.split(' ').length;
   const gap = parseFloat(cs.rowGap) || 12;
   // La sonde est peut-être une journée dont le dessin est sauté. La rendre ne suffit pas : tant qu'un gabarit
   // est disponible, offsetHeight renvoie ce gabarit — c'est-à-dire la valeur qu'on cherche justement à
@@ -626,16 +698,6 @@ function markDate() {
   const s = MONTH.format(new Date(d + 'T12:00:00'));
   el.innerHTML = `<small>Tu survoles</small>${esc(s.charAt(0).toUpperCase() + s.slice(1))}`;
 }
-// Ordinateur : les flèches d'une rangée, seulement du côté où il reste des affiches.
-function markRow(sec) {
-  const row = sec?.querySelector('.cards');
-  if (!row || !WIDE.matches) return;
-  sec.classList.toggle('canprev', row.scrollLeft > 4);
-  sec.classList.toggle('cannext', row.scrollLeft < row.scrollWidth - row.clientWidth - 4);
-}
-stream.addEventListener('pointerover', e => markRow(e.target.closest('section')));
-stream.addEventListener('scroll', e => markRow(e.target.closest?.('section')), { capture: true, passive: true });
-
 let ticking = false;
 scroller.addEventListener('scroll', () => {
   if (ticking) return;
@@ -705,6 +767,7 @@ function refreshCard(id) {
   const it = el && findItem(id);
   if (it) el.outerHTML = card(it, +el.style.getPropertyValue('--d') || 0);
   renderFilters(); // nombre de sorties ajoutées
+  if (fiche === id) renderFiche();
 }
 
 // ---------- Agenda ----------
@@ -723,7 +786,7 @@ const useGoogle = () => cal.apiMode() && (cal.isConnected() || cal.hasConsented(
 
 // id : celui d'une sortie, ou d'un de ses épisodes (« t123-s1-e4 » : on redessine la carte « t123-s1 »).
 function refreshAll(id) {
-  if (filters.onlyAdded) render(true); else refreshCard(id.replace(/-e\d+$/, ''));
+  if (filters.onlyAdded) { render(true); renderFiche(); } else refreshCard(id.replace(/-e\d+$/, ''));
   if (view === 'cal') renderCalendar();
 }
 
@@ -959,13 +1022,14 @@ document.addEventListener('click', e => {
   if (t.dataset.world) setWorld(t.dataset.world);
   else if (t.dataset.type) setFilters({ type: t.dataset.type });
   else if (t.id === 'today') goToday();
-  else if (t.dataset.row) { const r = t.parentElement.querySelector('.cards'); r.scrollBy({ left: t.dataset.row * r.clientWidth * .85, behavior: 'smooth' }); }
   else if (t.dataset.platform) setFilters({ platforms: toggle(filters.platforms, t.dataset.platform) });
   else if (t.dataset.genre) setFilters({ genres: toggle(filters.genres, t.dataset.genre) });
   else if (t.dataset.clear) setFilters({ [t.dataset.clear]: [] });
   else if (t.id === 'moreGenres') { genresOpen = !genresOpen; renderGenres(); }
   else if (t.id === 'onlyAdded') setFilters({ onlyAdded: !filters.onlyAdded });
   else if (t.dataset.openfilters !== undefined) showFilters(true);
+  else if (t.dataset.fgo) stepFiche(+t.dataset.fgo);
+  else if (t.dataset.fclose !== undefined) $('#fiche').close();
   else if (t.dataset.closefilters !== undefined) showFilters(false);
   else if (t.id === 'reset') { for (const q of $$('.q')) q.value = ''; setFilters({ ...DEFAULT_FILTERS }); }
   else if (t.dataset.tolist !== undefined) openPicker(findItem(t.closest('[data-id]').dataset.id));
@@ -996,10 +1060,8 @@ document.addEventListener('click', e => {
       if (first[0]?.ep) openSheet((first.find(e => e.date >= today()) || first[first.length - 1]).id);
       else openDialog({ item: it, date: first[0]?.date || (agenda.episodeGroups(it).length ? undefined : today()) });
     }
+    else if (WIDE.matches) openFiche(id);
     else { const prev = open; open = open === id ? null : id; if (prev) refreshCard(prev); refreshCard(id);
-      // Dans une rangée, la fiche s'ouvre en largeur : on l'amène en entier à l'écran.
-      if (open && WIDE.matches) document.querySelector('#stream .card.open')?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-      markRow(t.closest('section') || document.querySelector('#stream .card.open')?.closest('section'));
     }
   }
 });
